@@ -74,7 +74,7 @@ bun run build:web
 
 ## 打赏
 
-如果Cleanzo帮到了你，可以扫码请我喝杯咖啡，金额随意。
+如果 Cleanzo 帮到了你，可以扫码请我喝杯咖啡，金额随意。
 
 <img src="https://cleanzo.echovic.com/assets/support/wechat.png" alt="微信收款码" width="200">
 
