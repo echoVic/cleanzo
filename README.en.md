@@ -72,6 +72,14 @@ bun run build:web
 
 - The idea of attributing processes to Claude Code sessions comes from [seshka](https://github.com/jigjoy-ai/seshka) (MIT).
 
+## Support
+
+If Cleanzo is useful to you, feel free to buy me a coffee — any amount is welcome.
+
+<img src="https://cleanzo.echovic.com/assets/support/wechat.png" alt="WeChat Pay QR code" width="200">
+
+Tips are voluntary gifts — they do not buy goods or services and do not unlock any features.
+
 ## License
 
 [MIT](LICENSE)

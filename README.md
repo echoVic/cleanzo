@@ -72,6 +72,14 @@ bun run build:web
 
 - 把进程归到 Claude Code 会话的思路来自 [seshka](https://github.com/jigjoy-ai/seshka)（MIT）。
 
+## 打赏
+
+如果Cleanzo帮到了你，可以扫码请我喝杯咖啡，金额随意。
+
+<img src="https://cleanzo.echovic.com/assets/support/wechat.png" alt="微信收款码" width="200">
+
+打赏为自愿馈赠，不提供任何商品或服务，也不解锁任何功能。
+
 ## 许可
 
 [MIT](LICENSE)
