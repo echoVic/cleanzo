@@ -1,6 +1,6 @@
 import { Channel } from "mygo-runtime";
 import { Cleaner } from "../../mygo";
-import type { JunkCleanEvent, MachineInfo, SafeSpace, StatusSample, SystemInfo } from "../../mygo";
+import type { JunkCleanEvent, MachineInfo, SafeSpace, StatusSample, SystemDataSummary, SystemInfo } from "../../mygo";
 
 /** 系统状态页用到的全部 Cleaner 调用集中在此，组件不直接碰桥。 */
 export const statusApi = {
@@ -14,6 +14,8 @@ export const statusApi = {
   quitApp: (path: string): Promise<boolean> => Cleaner.quitApp(path),
   /** 磁盘不足时量一次：扫描会自己勾上、直接删除的那些行现在能腾出多少。只量，不删。 */
   safeSpace: (): Promise<SafeSpace> => Cleaner.safeSpace(),
+  /** 系统数据主要大户归因汇总（只读）。 */
+  systemData: (): Promise<SystemDataSummary> => Cleaner.systemDataSummary(),
   /** 清掉量到的那些行；事件和垃圾清理页的清理流一样。 */
   cleanSafe(ids: string[], measuredAt: number): { ch: Channel<JunkCleanEvent>; done: Promise<void> } {
     const ch = new Channel<JunkCleanEvent>();

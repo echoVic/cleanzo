@@ -831,3 +831,49 @@ test("status bridge resolves handlers lazily: a handler injected after first mou
   captured.goProcess!("disk", "todesk");
   expect(seen).toEqual(["disk", "todesk"]);
 });
+
+test("SystemDataCard renders buckets and routes action buttons", async () => {
+  await import("./setup-dom");
+  const { createElement } = await import("react");
+  const { SystemDataCard } = await import("../src/react/status/SystemDataCard");
+  const { changes, textOf } = await import("./page-harness");
+  const env = changes();
+  try {
+    env.lang("en");
+    const clicks: string[] = [];
+    const page = env.page(SystemDataCard, {
+      summary: {
+        supported: true,
+        total: 18 * GB,
+        at: 1_700_000_000,
+        buckets: [
+          { id: "containers", bytes: 10 * GB, action: "clean" },
+          { id: "ai", bytes: 5 * GB, action: "aispace" },
+          { id: "appData", bytes: 2 * GB, action: "process-disk" },
+          { id: "swap", bytes: 1 * GB, action: "process-mem" },
+          { id: "snapshots", bytes: 0, count: 2 },
+        ],
+      },
+      loading: false,
+      onRefresh: () => clicks.push("refresh"),
+      onClean: () => clicks.push("clean"),
+      onAISpace: () => clicks.push("aispace"),
+      onProcess: (tab: string) => clicks.push(`process-${tab}`),
+      t,
+    });
+    await page.settle();
+    const text = page.text();
+    expect(text).toContain("System Data Breakdown");
+    expect(text).toContain("18 GB attributed");
+    expect(text).toContain("Containers & VM Disks");
+    expect(text).toContain("AI Tools & Local Models");
+    expect(text).toContain("2 snapshots");
+
+    const buttons = page.all().filter((el) => el.type === "button" && typeof el.props.onClick === "function");
+    for (const label of ["Clean Up", "AI Space", "View Disk Usage", "View Memory"]) {
+      const btn = buttons.find((el) => textOf(el).trim() === label)!;
+      btn.props.onClick();
+    }
+    expect(clicks).toEqual(["clean", "aispace", "process-disk", "process-mem"]);
+  } finally { env.restore(); }
+});

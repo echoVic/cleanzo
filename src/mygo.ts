@@ -1336,6 +1336,26 @@ export interface SubItem {
   ageDays?: number;
 }
 
+/** SystemDataBucket is one measurable contributor to System Data. */
+export interface SystemDataBucket {
+  /** "containers", "xcode", "ai", "caches", "appData", "swap", "snapshots" */
+  id: string;
+  /** measured bytes on disk (0 for count-only snapshots) */
+  bytes: number;
+  /** local snapshot count */
+  count?: number;
+  /** "clean", "aispace", "process-disk", "process-mem", or "" */
+  action?: string;
+}
+
+/** SystemDataSummary breaks down measurable contributors to System Data. */
+export interface SystemDataSummary {
+  supported: boolean;
+  total: number;
+  buckets: SystemDataBucket[];
+  at: number;
+}
+
 /** SystemInfo describes the app and the machine it runs on. */
 export interface SystemInfo {
   /** the app's, from mygo.config.ts; empty under go test */
@@ -1870,6 +1890,10 @@ export const Cleaner = {
   /** SetAwake enables or disables keep-awake, optionally for a duration in minutes (0 = indefinite). */
   setAwake(active: boolean, minutes: number): Promise<AwakeState> {
     return call("Cleaner.SetAwake", active, minutes);
+  },
+  /** SystemDataSummary inspects common controllable System Data contributors (read-only). */
+  systemDataSummary(): Promise<SystemDataSummary> {
+    return call("Cleaner.SystemDataSummary");
   },
   /** TrashPath moves a directory (inside the user's home) to the Trash. */
   trashPath(path: string): Promise<TrashResult> {

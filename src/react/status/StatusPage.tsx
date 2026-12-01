@@ -2,7 +2,7 @@ import { isWindows } from "../../platform";
 import * as React from "react";
 import { Root as TabsRoot, List as TabsList, Trigger as TabsTrigger } from "@radix-ui/react-tabs";
 import { Channel } from "mygo-runtime";
-import type { AppUsage, BatteryStatus, GrowthSummary, MachineInfo, MachineSample, SSDInfo, StatusSample, SystemInfo } from "../../mygo";
+import type { AppUsage, BatteryStatus, GrowthSummary, MachineInfo, MachineSample, SSDInfo, StatusSample, SystemDataSummary, SystemInfo } from "../../mygo";
 import { currentLang } from "../../i18n";
 import { Button } from "../../ui/components/button";
 import {
@@ -18,6 +18,7 @@ import { scrollBehavior } from "../../ui/motion/motion";
 import { Leave, usePresence } from "../../ui/motion/presence";
 import { errText, focusNextAfter, human, toast } from "../../shared";
 import { statusApi } from "./api";
+import { SystemDataCard } from "./SystemDataCard";
 import { aiSpaceApi } from "../aispace/api";
 import { SparkSvg } from "./Spark";
 import { LowSpaceNotice } from "./LowSpace";
@@ -377,6 +378,27 @@ export function StatusPage({ active, goClean, goProcess, goAISpace }: StatusPage
     void crashDumps().then((s) => { if (live) setCrashSum(s); });
     return () => { live = false; };
   }, [active]);
+
+  const [systemData, setSystemData] = React.useState<SystemDataSummary | null>(null);
+  const [systemDataBusy, setSystemDataBusy] = React.useState(false);
+  const systemDataSeq = React.useRef(0);
+  const loadSystemData = React.useCallback(async () => {
+    if (isWindows()) return;
+    const seq = ++systemDataSeq.current;
+    setSystemDataBusy(true);
+    try {
+      const s = await statusApi.systemData();
+      if (seq === systemDataSeq.current) setSystemData(s);
+    } catch {
+      if (seq === systemDataSeq.current) setSystemData(null);
+    } finally {
+      if (seq === systemDataSeq.current) setSystemDataBusy(false);
+    }
+  }, []);
+  React.useEffect(() => {
+    if (!active || isWindows()) return;
+    void loadSystemData();
+  }, [active, loadSystemData]);
 
   // 每次进入读最近的增长提醒；读取失败不显示。
   const [growthState, setGrowthState] = React.useState<GrowthSummary | null>(null);
@@ -782,6 +804,18 @@ export function StatusPage({ active, goClean, goProcess, goAISpace }: StatusPage
             Array.from({ length: isWindows() ? 4 : 6 }, (_, i) => <SkCard key={i} />)
           )}
         </section>
+      )}
+
+      {!isWindows() && (
+        <SystemDataCard
+          summary={systemData}
+          loading={systemDataBusy}
+          onRefresh={() => void loadSystemData()}
+          onClean={() => goCleanRef.current()}
+          onAISpace={() => goAISpaceRef.current()}
+          onProcess={(tab) => goProcess(tab)}
+          t={t}
+        />
       )}
 
       {/* 「占用最多的应用」只在 Windows 首页：macOS 有「进程」页（设计 2026-10-28 §三.5）。 */}

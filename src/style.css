@@ -1719,6 +1719,21 @@ button, a, summary, label, select, [role="button"], [role="tab"], [role="menuite
   box-shadow: var(--shadow);
   overflow: hidden;
 }
+.st-sysdata { margin-top: 16px; }
+.st-sysdata-head { padding: 14px 20px 10px; border-bottom: 1px solid var(--border); }
+.st-sysdata-title { flex: 1; min-width: 0; }
+.st-sysdata-title h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+.st-sysdata-title p { margin: 0; }
+.st-sysdata-empty { padding: 16px 20px; }
+.st-sysdata-list { list-style: none; margin: 0; padding: 6px 0; }
+.st-sysdata-row { display: flex; align-items: center; gap: 14px; padding: 8px 20px; }
+.st-sysdata-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.st-sysdata-meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.st-sysdata-name { font-size: 13px; color: var(--fg); font-weight: 500; }
+.st-sysdata-track { height: 5px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
+.st-sysdata-track > i { display: block; width: 100%; height: 100%; transform-origin: left center; background: var(--accent); border-radius: 999px; }
+.st-sysdata-val { flex: none; min-width: 72px; text-align: right; font-size: 13px; color: var(--fg); }
+.st-sysdata-act { flex: none; min-width: 92px; display: flex; justify-content: flex-end; }
 .st-list-head { display: flex; align-items: center; gap: 12px; padding: 16px 20px 12px; }
 .st-list-head h2 { font-size: 14px; font-weight: 600; flex: 1; margin: 0; min-width: 0; }
 .st-list-head.hl { border-radius: 8px; animation: cz-hl 900ms ease-out both; }

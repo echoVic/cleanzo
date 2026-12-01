@@ -865,6 +865,19 @@ function createRuntime(): Runtime {
   const handlers = {
     "Cleaner.Info": async () => info,
     "Cleaner.MachineInfo": async () => machineInfo,
+    "Cleaner.SystemDataSummary": async () => ({
+      supported: true,
+      total: 42 * GB,
+      at: nowSec(),
+      buckets: [
+        { id: "containers", bytes: 18 * GB, action: "clean" },
+        { id: "xcode", bytes: 11 * GB, action: "clean" },
+        { id: "appData", bytes: 7 * GB, action: "process-disk" },
+        { id: "ai", bytes: 4 * GB, action: "aispace" },
+        { id: "swap", bytes: 2 * GB, action: "process-mem" },
+        { id: "snapshots", bytes: 0, count: 2 },
+      ],
+    }),
     "Cleaner.GrowthSummary": async () => growthSummary(),
     "Cleaner.GrowthState": async () => ({ ...growthSummary(), records: 5, apps: growthApps() }),
     "Cleaner.GrowthMeasureNow": async () => {},
