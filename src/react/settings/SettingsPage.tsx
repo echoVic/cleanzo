@@ -13,7 +13,7 @@ import { growthApi } from "../growth/api";
 import { settingsApi, type ThemePref } from "./api";
 import { TrashReminderControls } from "./TrashReminderSection";
 import {
-  GROUPS, baseNameOf, ignoredLabel, nextDisabledGroups, normalized, resolveFolderName, savedFolderName, SaveQueue, toggleMenuBarItem,
+  GROUPS, baseNameOf, ignoredLabel, nextDisabledGroups, normalized, resolveFolderName, savedFolderName, savedModelFolderName, SaveQueue, toggleMenuBarItem,
   type GroupId,
 } from "./settings-helpers";
 
@@ -373,6 +373,46 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
     }
   };
 
+  const onModelFolderEnabled = (folder: CustomFolder, enabled: boolean) => {
+    save((s) => ({ ...s, modelFolders: (s.modelFolders ?? []).map((c) => c.path === folder.path ? { ...c, enabled } : c) }), `model:${folder.path}`, true);
+  };
+  const onModelFolderNameBlur = (folder: CustomFolder, e: React.FocusEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const name = resolveFolderName(input.value, folder.path);
+    if (name === folder.name && saveDepthRef.current === 0) { input.value = name; return; }
+    void save((s) => ({ ...s, modelFolders: (s.modelFolders ?? []).map((c) => c.path === folder.path ? { ...c, name } : c) }), `model:${folder.path}`, false)
+      .then((ok) => {
+        const kept = savedModelFolderName(settingsRef.current, folder.path);
+        const editing = document.activeElement === input && document.hasFocus();
+        if (!ok && kept !== null && !editing) input.value = kept;
+      });
+  };
+  const onRemoveModelFolder = (folder: CustomFolder) => {
+    save((s) => ({ ...s, modelFolders: (s.modelFolders ?? []).filter((c) => c.path !== folder.path) }), `model:${folder.path}`, true);
+  };
+  const onAddModelFolder = async () => {
+    if (!settingsRef.current || loading || locked || picking) return;
+    pickingRef.current = true;
+    setPicking(true);
+    setErrors((prev) => withoutError(prev, "add-model"));
+    try {
+      const path = await settingsApi.pickFolder();
+      if (path) {
+        await save(
+          (s) => ({ ...s, modelFolders: [...(s.modelFolders ?? []), { name: baseNameOf(path), path, enabled: true }] }),
+          "add-model",
+          true,
+        );
+      }
+    } catch (e) {
+      setErrors((prev) => withError(prev, "add-model", e));
+    } finally {
+      pickingRef.current = false;
+      setPicking(false);
+      if (reloadQueuedRef.current) { reloadQueuedRef.current = false; void load(); }
+    }
+  };
+
   const onThemeChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const preference = e.target.value as ThemePref;
     if (preference === theme) return;
@@ -552,6 +592,63 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
             </div>
             {errors.has("add") && (
               <p className="err-inline" role="alert">{errText(errors.get("add"))}</p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* AI 空间 */}
+      <section className="settings-section">
+        <h2>{t("nav.aispace")}</h2>
+        <div className="setting-block card">
+          <div className="setting-row setting-stack">
+            <h3 className="setting-label">{t("settings.modelFolders")}</h3>
+            <div className="settings-list">
+              {(settings?.modelFolders ?? []).map((c) => (
+                <div key={c.path} className="settings-item">
+                  <div className="settings-custom-line">
+                    <div className="settings-folder-info">
+                      <input
+                        key={`${c.path}:${c.name}`}
+                        defaultValue={c.name}
+                        name="model-folder-name"
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-label={t("settings.name")}
+                        disabled={busy}
+                        onBlur={(e) => onModelFolderNameBlur(c, e)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); }
+                        }}
+                      />
+                      <span className="settings-folder-path muted small">{displayPath(c.path)}</span>
+                    </div>
+                    <label className="check">
+                      <Checkbox
+                        checked={c.enabled}
+                        disabled={busy}
+                        onCheckedChange={(v) => onModelFolderEnabled(c, v === true)}
+                      />
+                      <span>{t("settings.enabled")}</span>
+                    </label>
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => onRemoveModelFolder(c)}>
+                      {t("settings.remove")}
+                    </Button>
+                  </div>
+                  {errors.has(`model:${c.path}`) && (
+                    <p className="err-inline" role="alert">{errText(errors.get(`model:${c.path}`))}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="settings-add">
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void onAddModelFolder()}>
+                {t("settings.addModelFolder")}
+              </Button>
+              <span className="muted small">{t("settings.modelFoldersNote")}</span>
+            </div>
+            {errors.has("add-model") && (
+              <p className="err-inline" role="alert">{errText(errors.get("add-model"))}</p>
             )}
           </div>
         </div>

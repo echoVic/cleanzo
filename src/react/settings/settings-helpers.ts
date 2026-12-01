@@ -11,6 +11,7 @@ export function normalized(s: Settings): Settings {
     disabledGroups: s.disabledGroups ?? [],
     ignored: s.ignored ?? [],
     custom: s.custom ?? [],
+    modelFolders: s.modelFolders ?? [],
   };
 }
 
@@ -36,6 +37,11 @@ export function resolveFolderName(typed: string, path: string): string {
 /** 配置里这个自定义目录已保存的名称；目录已不在配置里时为 null。 */
 export function savedFolderName(s: Settings | null, path: string): string | null {
   return s?.custom.find((c) => c.path === path)?.name ?? null;
+}
+
+/** 配置里这个自定义 AI 模型目录已保存的名称；目录已不在配置里时为 null。 */
+export function savedModelFolderName(s: Settings | null, path: string): string | null {
+  return s?.modelFolders?.find((c) => c.path === path)?.name ?? null;
 }
 
 /**

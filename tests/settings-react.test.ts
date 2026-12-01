@@ -70,12 +70,12 @@ test("the notch choice is saved with the reminder, and the other controls keep i
 });
 
 function settings(over: Partial<Settings> = {}): Settings {
-  return { disabledGroups: ["dev"], ignored: ["app:com.foo", "rule.sys.trash"], custom: [], ...over };
+  return { disabledGroups: ["dev"], ignored: ["app:com.foo", "rule.sys.trash"], custom: [], modelFolders: [], ...over };
 }
 
 test("normalized fills null arrays the Go binding may emit", () => {
-  const s = { disabledGroups: null, ignored: null, custom: null } as unknown as Settings;
-  expect(normalized(s)).toEqual({ disabledGroups: [], ignored: [], custom: [] });
+  const s = { disabledGroups: null, ignored: null, custom: null, modelFolders: null } as unknown as Settings;
+  expect(normalized(s)).toEqual({ disabledGroups: [], ignored: [], custom: [], modelFolders: [] });
   expect(normalized(settings())).toEqual(settings());
 });
 
@@ -246,4 +246,44 @@ test("toggleMenuBarItem keeps the menu bar's order and drops names it doesn't kn
   expect(toggleMenuBarItem(["cpu"], "cpu", true)).toEqual(["cpu"]);
   expect(toggleMenuBarItem(["cpu", "bogus"], "battery", true)).toEqual(["cpu", "battery"]);
   expect(toggleMenuBarItem(["cpu"], "fan", true, ["cpu", "fan"])).toEqual(["cpu", "fan"]);
+});
+
+test("settings page lets the user add, rename, toggle and remove custom AI model folders", async () => {
+  const { setLang } = await import("./setup-dom");
+  setLang("zh");
+  const { changes } = await import("./page-harness");
+  const { SettingsPage } = await import("../src/react/settings/SettingsPage");
+  const { settingsApi } = await import("../src/react/settings/api");
+  const { growthApi } = await import("../src/react/growth/api");
+  const { t } = await import("../src/i18n");
+  const env = changes();
+  try {
+    let saved = settings({ modelFolders: [{ name: "Weights", path: "/Users/a/Weights", enabled: true }] });
+    env.spy(settingsApi, "getSettings").mockImplementation(async () => saved);
+    env.spy(settingsApi, "saveSettings").mockImplementation(async (next) => { saved = next; });
+    env.spy(settingsApi, "pickFolder").mockImplementation(async () => "/Users/a/GGUF");
+    env.spy(settingsApi, "info").mockImplementation(async () => ({ version: "1.0.0" }) as never);
+    env.spy(settingsApi, "fullDiskAccess").mockImplementation(async () => true);
+    env.spy(settingsApi, "getTheme").mockImplementation(async () => "system");
+    env.spy(settingsApi, "growthSummary").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "menuBar").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "trashReminder").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {});
+    env.spy(growthApi, "onUpdated").mockImplementation(() => () => {});
+
+    const page = env.page(SettingsPage, { callbacks: { changeLanguage: async () => {} }, session: 0 });
+    await page.settle();
+
+    const field = () => page.find((el) => el.props.name === "model-folder-name")!;
+    expect(field().props.defaultValue).toBe("Weights");
+    field().props.onBlur({ target: { value: "  Local GGUF " } });
+    await page.settle();
+    expect(saved.modelFolders?.[0]?.name).toBe("Local GGUF");
+
+    const addButtons = page.all().filter((el) => el.type === "button" || typeof el.props.onClick === "function");
+    const addModelBtn = addButtons.find((el) => String(el.props.children) === t("settings.addModelFolder"))!;
+    addModelBtn.props.onClick();
+    await page.settle();
+    expect(saved.modelFolders?.map((f) => f.path)).toEqual(["/Users/a/Weights", "/Users/a/GGUF"]);
+  } finally { env.restore(); }
 });

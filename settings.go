@@ -17,6 +17,7 @@ type Settings struct {
 	DisabledGroups []string       `json:"disabledGroups"`
 	Ignored        []string       `json:"ignored"`
 	Custom         []CustomFolder `json:"custom"`
+	ModelFolders   []CustomFolder `json:"modelFolders,omitempty"`
 }
 
 // CustomFolder is a user-selected folder whose contents go to the Trash.
@@ -149,30 +150,44 @@ func validateSettings(s Settings) (Settings, error) {
 			out.Ignored = append(out.Ignored, id)
 		}
 	}
+	var err error
+	if out.Custom, err = validateCustomFolders(s.Custom); err != nil {
+		return Settings{}, err
+	}
+	if out.ModelFolders, err = validateCustomFolders(s.ModelFolders); err != nil {
+		return Settings{}, err
+	}
+	return out, nil
+}
+
+// validateCustomFolders normalizes paths, checks safety, rejects duplicates,
+// and fills blank display names from the folder's base name.
+func validateCustomFolders(folders []CustomFolder) ([]CustomFolder, error) {
+	var out []CustomFolder
 	paths := map[string]bool{}
-	for _, c := range s.Custom {
+	for _, c := range folders {
 		p := strings.TrimSpace(c.Path)
 		if p == "" {
-			return Settings{}, codeError{Code: "folder-empty"}
+			return nil, codeError{Code: "folder-empty"}
 		}
 		p = expandHome(p)
 		abs, err := filepath.Abs(p)
 		if err != nil {
-			return Settings{}, err
+			return nil, err
 		}
 		c.Path = filepath.Clean(abs)
 		if c.Enabled && !safeToClean(c.Path) {
-			return Settings{}, codeError{Code: "folder-protected", Args: []string{c.Path}}
+			return nil, codeError{Code: "folder-protected", Args: []string{c.Path}}
 		}
 		key := canonical(c.Path)
 		if paths[key] {
-			return Settings{}, codeError{Code: "folder-dup", Args: []string{c.Path}}
+			return nil, codeError{Code: "folder-dup", Args: []string{c.Path}}
 		}
 		paths[key] = true
 		if strings.TrimSpace(c.Name) == "" {
 			c.Name = filepath.Base(c.Path)
 		}
-		out.Custom = append(out.Custom, c)
+		out = append(out, c)
 	}
 	return out, nil
 }

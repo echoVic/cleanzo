@@ -143,14 +143,14 @@ func TestScanAIModels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.ScannedAt == 0 || len(res.Sources) != 3 {
+	if res.ScannedAt == 0 || len(res.Sources) != 6 {
 		t.Fatalf("scan = %+v", res)
 	}
 	ids := []string{}
 	for _, src := range res.Sources {
 		ids = append(ids, src.ID)
 	}
-	if !slices.Equal(ids, []string{"ollama", "huggingface", "lmstudio"}) {
+	if !slices.Equal(ids, []string{"ollama", "huggingface", "lmstudio", "llamacpp", "jan", "comfyui"}) {
 		t.Fatalf("source order = %v", ids)
 	}
 
@@ -230,12 +230,13 @@ func TestScanAIModels(t *testing.T) {
 func TestListAIModelSources(t *testing.T) {
 	home := aiModelsFixture(t)
 	list := (Cleaner{}).ListAIModelSources()
-	if len(list) != 3 || list[0].ID != "ollama" || list[1].Name != "Hugging Face" || list[2].ID != "lmstudio" || list[2].Name != "LM Studio" {
+	if len(list) != 6 || list[0].ID != "ollama" || list[1].Name != "Hugging Face" || list[2].ID != "lmstudio" || list[2].Name != "LM Studio" || list[3].ID != "llamacpp" || list[4].ID != "jan" || list[5].ID != "comfyui" {
 		t.Fatalf("list = %+v", list)
 	}
-	for _, info := range list {
-		if !info.Installed {
-			t.Fatalf("listed as missing: %+v", info)
+	for i, info := range list {
+		want := i < 3
+		if info.Installed != want {
+			t.Fatalf("installed[%d] = %+v, want %t", i, info, want)
 		}
 	}
 	if err := os.RemoveAll(filepath.Join(home, ".lmstudio", "models")); err != nil {
@@ -645,5 +646,177 @@ func TestOllamaBlobName(t *testing.T) {
 		if got != tc.want || ok != tc.ok {
 			t.Errorf("ollamaBlobName(%q) = %q, %v; want %q, %v", tc.digest, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestScanAndCleanNewAIModelSources(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	trashed := aiModelsRecordTrash(t)
+	write := func(rel string, size int, mod time.Time) string {
+		t.Helper()
+		p := filepath.Join(home, rel)
+		mustMkdir(t, filepath.Dir(p))
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(p, mod, mod)
+		return p
+	}
+
+	llamaRel := ".cache/llama.cpp"
+	if runtime.GOOS != "windows" {
+		llamaRel = "Library/Caches/llama.cpp"
+	}
+	llamaGGUF := write(llamaRel+"/qwen3.gguf", 8192, aiModelMid)
+	write(llamaRel+"/qwen3.gguf.etag", 64, aiModelOld)
+	write(llamaRel+"/manifest=qwen3.json", 128, aiModelOld)
+
+	janRel := "jan/models"
+	if runtime.GOOS != "windows" {
+		janRel = "Library/Application Support/Jan/data/models"
+	}
+	janFile := write(janRel+"/huggingface.co/org/tiny-model/model.yml", 2048, aiModelRecent)
+	janModelDir := filepath.Dir(janFile)
+
+	comfyRel := "Documents/ComfyUI/models"
+	comfyCkpt := write(comfyRel+"/checkpoints/sdxl.safetensors", 16384, aiModelMid)
+	write(comfyRel+"/loras/put_loras_here.txt", 32, aiModelOld)
+	comfyDiffusers := filepath.Join(home, comfyRel, "diffusers", "sdxl-turbo")
+	write(comfyRel+"/diffusers/sdxl-turbo/model_index.json", 512, aiModelOld)
+	write(comfyRel+"/diffusers/sdxl-turbo/unet/diffusion_pytorch_model.safetensors", 4096, aiModelRecent)
+
+	ctx := context.Background()
+	scan, err := (Cleaner{}).ScanAIModels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	llama := aiModelSourceOf(t, scan, "llamacpp")
+	if !llama.Installed || len(llama.Models) != 1 || llama.Models[0].Name != "qwen3.gguf" || llama.Size != aiModelOnDisk(t, llamaGGUF) {
+		t.Fatalf("llamacpp = %+v", llama)
+	}
+
+	jan := aiModelSourceOf(t, scan, "jan")
+	if !jan.Installed || len(jan.Models) != 1 || jan.Models[0].Name != "huggingface.co/org/tiny-model" || jan.Models[0].Path != janModelDir {
+		t.Fatalf("jan = %+v", jan)
+	}
+
+	comfy := aiModelSourceOf(t, scan, "comfyui")
+	if !comfy.Installed || len(comfy.Models) != 2 {
+		t.Fatalf("comfyui = %+v", comfy)
+	}
+	_ = aiModelNamed(t, comfy, "checkpoints/sdxl.safetensors")
+	diff := aiModelNamed(t, comfy, "diffusers/sdxl-turbo")
+	if diff.Path != comfyDiffusers {
+		t.Fatalf("diffusers entry = %+v, want %s", diff, comfyDiffusers)
+	}
+
+	// Clean models first, then verify Library/Caches/llama.cpp protection via testEnv (which resets homeDir()).
+	cleanRes, err := (Cleaner{}).CleanAIModels(ctx, []AIModelSelection{
+		{Source: "llamacpp", Models: []string{llamaGGUF}},
+		{Source: "jan", Models: []string{janModelDir}},
+		{Source: "comfyui", Models: []string{comfyCkpt, comfyDiffusers}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cleanRes.Parts) != 4 || len(*trashed) != 4 {
+		t.Fatalf("clean = %+v, trashed = %v", cleanRes, *trashed)
+	}
+	for i, r := range cleanRes.Parts {
+		if r.Moved != 1 || r.Skipped != "" || len(r.Failed) != 0 || r.Freed == 0 {
+			t.Fatalf("part %d = %+v", i, r)
+		}
+	}
+	if exists(llamaGGUF) || exists(janModelDir) || exists(comfyCkpt) || exists(comfyDiffusers) {
+		t.Fatal("cleaned model files/folders still exist")
+	}
+
+	// Protected pattern: Library/Caches/llama.cpp must NOT be offered by generic app caches.
+	if runtime.GOOS != "windows" {
+		env := testEnv(t)
+		setHome(t, home)
+		env.home = home
+		write(llamaRel+"/remaining.gguf", 1024, aiModelOld)
+		specs, _ := expandItems(&env)
+		for _, s := range specs {
+			if strings.HasPrefix(s.item.ID, "app:dir:") && strings.Contains(strings.ToLower(s.item.Name), "llama") {
+				t.Fatalf("generic junk cleaner picked up llama.cpp: %+v", s.item)
+			}
+		}
+	}
+}
+
+func TestScanAndCleanCustomModelFolders(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	trashed := aiModelsRecordTrash(t)
+
+	enabledDir := filepath.Join(home, "CustomModels")
+	disabledDir := filepath.Join(home, "DisabledModels")
+	mustMkdir(t, enabledDir)
+	mustMkdir(t, disabledDir)
+
+	weight := filepath.Join(enabledDir, "deepseek.gguf")
+	bundle := filepath.Join(enabledDir, "qwen-mlx")
+	mustMkdir(t, bundle)
+	if err := os.WriteFile(weight, make([]byte, 4096), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundle, "config.json"), []byte(`{}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundle, "model.safetensors"), make([]byte, 8192), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(enabledDir, "README.md"), []byte("notes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(enabledDir, "escape.gguf")
+	if err := os.Symlink(filepath.Join(home, "elsewhere.gguf"), link); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+		t.Logf("symlinks unavailable: %v", err)
+	}
+
+	if err := (Cleaner{}).SaveSettings(Settings{
+		ModelFolders: []CustomFolder{
+			{Name: "My Weights", Path: enabledDir, Enabled: true},
+			{Name: "Off", Path: disabledDir, Enabled: false},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	list := (Cleaner{}).ListAIModelSources()
+	if len(list) != 7 || list[6].ID != "custom:"+enabledDir || list[6].Name != "My Weights" || !list[6].Installed {
+		t.Fatalf("list with custom = %+v", list)
+	}
+
+	scan, err := (Cleaner{}).ScanAIModels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := aiModelSourceOf(t, scan, "custom:"+enabledDir)
+	if len(custom.Models) != 2 {
+		t.Fatalf("custom models = %+v", custom)
+	}
+	_ = aiModelNamed(t, custom, "deepseek.gguf")
+	_ = aiModelNamed(t, custom, "qwen-mlx")
+
+	res, err := (Cleaner{}).CleanAIModels(ctx, []AIModelSelection{
+		{Source: custom.ID, Models: []string{weight, bundle, link}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Parts) != 3 || res.Parts[0].Moved != 1 || res.Parts[1].Moved != 1 || res.Parts[2].Skipped != "changed" || len(*trashed) != 2 {
+		t.Fatalf("custom clean = %+v, trashed = %v", res.Parts, *trashed)
+	}
+	if exists(weight) || exists(bundle) {
+		t.Fatal("cleaned custom models still exist")
 	}
 }

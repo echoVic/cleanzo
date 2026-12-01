@@ -1051,6 +1051,7 @@ export interface Settings {
   disabledGroups: string[];
   ignored: string[];
   custom: CustomFolder[];
+  modelFolders?: CustomFolder[];
 }
 
 /** SimilarPhotoEvent streams scan progress and the final result. */

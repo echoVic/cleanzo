@@ -127,3 +127,35 @@ func TestSettingsPlainV3(t *testing.T) {
 		t.Fatalf("plain v3 settings = %+v", got)
 	}
 }
+
+func TestSettingsModelFoldersValidationAndRoundTrip(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	modelsDir := filepath.Join(home, "Models", "Local")
+	mustMkdir(t, modelsDir)
+	mustMkdir(t, filepath.Join(home, "Downloads"))
+
+	err := (Cleaner{}).SaveSettings(Settings{
+		ModelFolders: []CustomFolder{
+			{Name: "  ", Path: "~/Models/Local", Enabled: true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := (Cleaner{}).GetSettings()
+	if len(got.ModelFolders) != 1 || got.ModelFolders[0].Name != "Local" || got.ModelFolders[0].Path != modelsDir || !got.ModelFolders[0].Enabled {
+		t.Fatalf("saved modelFolders = %+v", got.ModelFolders)
+	}
+
+	// Protected top-level directory and duplicates must be rejected.
+	if err := (Cleaner{}).SaveSettings(Settings{ModelFolders: []CustomFolder{{Name: "dl", Path: filepath.Join(home, "Downloads"), Enabled: true}}}); err == nil {
+		t.Fatal("protected ~/Downloads was accepted for modelFolders")
+	}
+	if err := (Cleaner{}).SaveSettings(Settings{ModelFolders: []CustomFolder{
+		{Name: "a", Path: modelsDir, Enabled: true},
+		{Name: "b", Path: modelsDir, Enabled: false},
+	}}); err == nil {
+		t.Fatal("duplicate model folder was accepted")
+	}
+}

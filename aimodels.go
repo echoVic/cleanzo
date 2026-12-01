@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
 
 // ---------------------------------------------------------------------------
-// Local AI models: Ollama, Hugging Face and LM Studio
+// Local AI models: Ollama, Hugging Face, LM Studio, llama.cpp, Jan, ComfyUI
+// and user-configured model folders
 // ---------------------------------------------------------------------------
 //
 // The AI Space page's Models tab lists the model weights the local runtimes
@@ -93,14 +95,146 @@ var aiModelSources = []aiModelSource{
 	{ID: "lmstudio", Name: "LM Studio", Root: func() string {
 		return filepath.Join(homeDir(), ".lmstudio", "models")
 	}},
+	{ID: "llamacpp", Name: "llama.cpp", Root: llamaCppModelRoot},
+	{ID: "jan", Name: "Jan", Root: janModelRoot},
+	{ID: "comfyui", Name: "ComfyUI", Root: comfyUIModelRoot},
+}
+
+// aiModelWeightExts lists common local model weight file suffixes.
+var aiModelWeightExts = map[string]bool{
+	".gguf":        true,
+	".safetensors": true,
+	".ckpt":        true,
+	".pt":          true,
+	".pth":         true,
+	".bin":         true,
+	".onnx":        true,
+	".sft":         true,
+}
+
+func isAIModelWeightFile(name string) bool {
+	if strings.HasPrefix(name, ".") {
+		return false
+	}
+	return aiModelWeightExts[strings.ToLower(filepath.Ext(name))]
+}
+
+func aiExistingOrDefaultRoot(candidates ...string) string {
+	first := ""
+	for _, c := range candidates {
+		if c == "" {
+			continue
+		}
+		if first == "" {
+			first = c
+		}
+		if info, err := os.Lstat(c); err == nil && info.IsDir() && info.Mode()&fs.ModeSymlink == 0 {
+			return c
+		}
+	}
+	return first
+}
+
+func llamaCppModelRoot() string {
+	home := homeDir()
+	if home == "" {
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		var candidates []string
+		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" && filepath.IsAbs(local) && within(canonical(local), canonical(home)) {
+			candidates = append(candidates, filepath.Join(local, "llama.cpp"))
+		}
+		candidates = append(candidates, filepath.Join(home, ".cache", "llama.cpp"))
+		return aiExistingOrDefaultRoot(candidates...)
+	}
+	return aiExistingOrDefaultRoot(
+		filepath.Join(home, "Library", "Caches", "llama.cpp"),
+		filepath.Join(home, ".cache", "llama.cpp"),
+	)
+}
+
+func janModelRoot() string {
+	home := homeDir()
+	if home == "" {
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		var candidates []string
+		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" && filepath.IsAbs(appData) && within(canonical(appData), canonical(home)) {
+			candidates = append(candidates, filepath.Join(appData, "Jan", "data", "models"))
+		}
+		candidates = append(candidates, filepath.Join(home, "jan", "models"))
+		return aiExistingOrDefaultRoot(candidates...)
+	}
+	return aiExistingOrDefaultRoot(
+		filepath.Join(home, "Library", "Application Support", "Jan", "data", "models"),
+		filepath.Join(home, "jan", "models"),
+	)
+}
+
+func comfyUIModelRoot() string {
+	home := homeDir()
+	if home == "" {
+		return ""
+	}
+	return aiExistingOrDefaultRoot(
+		filepath.Join(home, "Documents", "ComfyUI", "models"),
+		filepath.Join(home, "ComfyUI", "models"),
+	)
+}
+
+// allAIModelSources returns built-in runtimes followed by enabled custom model folders.
+func allAIModelSources() []aiModelSource {
+	out := append([]aiModelSource(nil), aiModelSources...)
+	seen := map[string]bool{}
+	for _, src := range out {
+		if root := aiModelRoot(src); root != "" {
+			seen[canonical(root)] = true
+		}
+	}
+	for _, c := range loadSettings().ModelFolders {
+		if !c.Enabled {
+			continue
+		}
+		p := strings.TrimSpace(c.Path)
+		if p == "" {
+			continue
+		}
+		p = expandHome(p)
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			continue
+		}
+		clean := filepath.Clean(abs)
+		if !safeToClean(clean) {
+			continue
+		}
+		key := canonical(clean)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		name := strings.TrimSpace(c.Name)
+		if name == "" {
+			name = filepath.Base(clean)
+		}
+		folder := clean
+		out = append(out, aiModelSource{
+			ID:   "custom:" + folder,
+			Name: name,
+			Root: func() string { return folder },
+		})
+	}
+	return out
 }
 
 // errAIModelBlocked refuses a path cleaning must not move.
 var errAIModelBlocked = errors.New("blocked")
 
-// aiModelSourceByID looks a runtime up in the table.
+// aiModelSourceByID looks a runtime up in the table (including custom model folders).
 func aiModelSourceByID(id string) (aiModelSource, bool) {
-	for _, src := range aiModelSources {
+	for _, src := range allAIModelSources() {
 		if src.ID == id {
 			return src, true
 		}
@@ -135,7 +269,7 @@ func aiModelRootDir(src aiModelSource) string {
 // runtime at start.
 func (Cleaner) ListAIModelSources() []AIModelSourceInfo {
 	out := []AIModelSourceInfo{}
-	for _, src := range aiModelSources {
+	for _, src := range allAIModelSources() {
 		out = append(out, AIModelSourceInfo{ID: src.ID, Name: src.Name, Installed: aiModelRootDir(src) != ""})
 	}
 	return out
@@ -144,7 +278,7 @@ func (Cleaner) ListAIModelSources() []AIModelSourceInfo {
 // ScanAIModels measures the models of every supported runtime.
 func (Cleaner) ScanAIModels(ctx context.Context) (AIModelsResult, error) {
 	res := AIModelsResult{Sources: []AIModelSource{}}
-	for _, src := range aiModelSources {
+	for _, src := range allAIModelSources() {
 		if err := ctx.Err(); err != nil {
 			return AIModelsResult{}, err
 		}
@@ -167,17 +301,26 @@ func scanAIModelSource(ctx context.Context, src aiModelSource) (AIModelSource, e
 	}
 	out.Path, out.Installed = root, true
 	var err error
-	switch src.ID {
-	case "ollama":
+	switch {
+	case src.ID == "ollama":
 		err = scanOllamaModels(ctx, root, &out)
-	case "huggingface":
+	case src.ID == "huggingface":
 		err = scanHuggingFaceModels(ctx, root, &out)
-	case "lmstudio":
+	case src.ID == "lmstudio":
 		err = scanLMStudioModels(ctx, root, &out)
+	case src.ID == "llamacpp":
+		err = scanLlamaCppModels(ctx, root, &out)
+	case src.ID == "jan":
+		err = scanJanModels(ctx, root, &out)
+	case src.ID == "comfyui":
+		err = scanComfyUIModels(ctx, root, &out)
+	case strings.HasPrefix(src.ID, "custom:"):
+		err = scanCustomModelFolder(ctx, root, &out)
 	}
 	if err != nil {
 		return AIModelSource{}, err
 	}
+	sort.Slice(out.Models, func(i, j int) bool { return out.Models[i].Name < out.Models[j].Name })
 	// The sources' sizes are the models' sizes, so a blob shared by several
 	// models is counted once and the numbers match what cleaning can free.
 	for _, m := range out.Models {
@@ -465,6 +608,184 @@ func measureAIModelDir(ctx context.Context, dir, sizeRoot string) (size, files, 
 	return size, files, last
 }
 
+func regularFileNonSymlink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
+func dirHasDirectWeightFile(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.Type().IsRegular() && isAIModelWeightFile(e.Name()) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasJanModelMarker(dir string) bool {
+	return regularFileNonSymlink(filepath.Join(dir, "model.yml")) || regularFileNonSymlink(filepath.Join(dir, "model.json"))
+}
+
+// scanLlamaCppModels lists downloaded .gguf (and other weight) files or
+// multi-part model folders inside llama.cpp's model cache, skipping sidecar
+// metadata files such as .etag and manifest=*.json.
+func scanLlamaCppModels(ctx context.Context, root string, out *AIModelSource) error {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, ".") || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		path := filepath.Join(root, name)
+		if e.Type().IsRegular() {
+			if !isAIModelWeightFile(name) {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			out.Models = append(out.Models, AIModelEntry{
+				Name: name, Path: path, Size: onDisk(info), Last: info.ModTime().Unix(),
+			})
+			out.Files++
+			continue
+		}
+		if e.IsDir() && dirHasDirectWeightFile(path) {
+			size, files, last := measureAIModelDir(ctx, path, path)
+			out.Models = append(out.Models, AIModelEntry{
+				Name: name, Path: path, Size: size, Last: last,
+			})
+			out.Files += files
+		}
+	}
+	return nil
+}
+
+// scanJanModels lists model folders (or top-level weight files) inside Jan's models directory.
+func scanJanModels(ctx context.Context, root string, out *AIModelSource) error {
+	var scanDir func(dir string, depth int) error
+	scanDir = func(dir string, depth int) error {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil
+		}
+		for _, e := range entries {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			name := e.Name()
+			if strings.HasPrefix(name, ".") || e.Type()&fs.ModeSymlink != 0 {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				continue
+			}
+			if depth == 0 && e.Type().IsRegular() && isAIModelWeightFile(name) {
+				info, err := e.Info()
+				if err != nil {
+					continue
+				}
+				out.Models = append(out.Models, AIModelEntry{
+					Name: filepath.ToSlash(rel), Path: path, Size: onDisk(info), Last: info.ModTime().Unix(),
+				})
+				out.Files++
+				continue
+			}
+			if !e.IsDir() {
+				continue
+			}
+			if dirHasDirectWeightFile(path) || hasJanModelMarker(path) {
+				size, files, last := measureAIModelDir(ctx, path, path)
+				out.Models = append(out.Models, AIModelEntry{
+					Name: filepath.ToSlash(rel), Path: path, Size: size, Last: last,
+				})
+				out.Files += files
+				continue
+			}
+			if depth < 2 {
+				if err := scanDir(path, depth+1); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return scanDir(root, 0)
+}
+
+// scanComfyUIModels lists weight files and diffusers folders inside ComfyUI's models directory.
+func scanComfyUIModels(ctx context.Context, root string, out *AIModelSource) error {
+	return scanModelTree(ctx, root, out, 2, false)
+}
+
+// scanCustomModelFolder lists model weight files and complete model directories inside a user folder.
+func scanCustomModelFolder(ctx context.Context, root string, out *AIModelSource) error {
+	return scanModelTree(ctx, root, out, 1, true)
+}
+
+func scanModelTree(ctx context.Context, root string, out *AIModelSource, minBundleDepth int, allowConfigJSON bool) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			return nil
+		}
+		if p == root {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 || strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return nil
+		}
+		slashRel := filepath.ToSlash(rel)
+		if d.IsDir() {
+			depth := strings.Count(slashRel, "/") + 1 // slash-ok: slashRel uses ToSlash
+			bundle := depth >= minBundleDepth && (regularFileNonSymlink(filepath.Join(p, "model_index.json")) ||
+				(allowConfigJSON && regularFileNonSymlink(filepath.Join(p, "config.json")) && dirHasDirectWeightFile(p)))
+			if bundle {
+				size, files, last := measureAIModelDir(ctx, p, p)
+				out.Models = append(out.Models, AIModelEntry{
+					Name: slashRel, Path: p, Size: size, Last: last,
+				})
+				out.Files += files
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type().IsRegular() && isAIModelWeightFile(d.Name()) {
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			out.Models = append(out.Models, AIModelEntry{
+				Name: slashRel, Path: p, Size: onDisk(info), Last: info.ModTime().Unix(),
+			})
+			out.Files++
+		}
+		return nil
+	})
+}
+
 // ---------------------------------------------------------------------------
 // Cleaning
 // ---------------------------------------------------------------------------
@@ -530,7 +851,7 @@ func cleanAIModel(ctx context.Context, src aiModelSource, snapshots map[string]A
 		r.Skipped = "changed"
 		return r
 	}
-	return cleanAIModelDir(ctx, src, root, entry, r)
+	return cleanAIModelEntry(ctx, src, root, entry, r)
 }
 
 // aiModelSnapshot remembers one runtime's scan for the current clean run.
@@ -557,12 +878,12 @@ func aiModelEntryAt(entries []AIModelEntry, path string) (AIModelEntry, bool) {
 	return AIModelEntry{}, false
 }
 
-// cleanAIModelDir moves a whole model folder, measured again just before it
-// goes.
-func cleanAIModelDir(ctx context.Context, src aiModelSource, root string, entry AIModelEntry, r AIPartResult) AIPartResult {
+// cleanAIModelEntry moves a model folder or regular model weight file,
+// measured again just before it goes. Symlinks are refused by omission.
+func cleanAIModelEntry(ctx context.Context, src aiModelSource, root string, entry AIModelEntry, r AIPartResult) AIPartResult {
 	target := entry.Path
 	info, err := os.Lstat(target)
-	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+	if err != nil || info.Mode()&fs.ModeSymlink != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
 		r.Skipped = "changed"
 		return r
 	}
@@ -570,11 +891,16 @@ func cleanAIModelDir(ctx context.Context, src aiModelSource, root string, entry 
 		r.Skipped = "cancelled"
 		return r
 	}
-	sizeRoot := target
-	if src.ID == "huggingface" {
-		sizeRoot = filepath.Join(target, "blobs")
+	var size int64
+	if info.IsDir() {
+		sizeRoot := target
+		if src.ID == "huggingface" {
+			sizeRoot = filepath.Join(target, "blobs")
+		}
+		size, _, _ = measureAIModelDir(ctx, target, sizeRoot)
+	} else {
+		size = onDisk(info)
 	}
-	size, _, _ := measureAIModelDir(ctx, target, sizeRoot)
 	if ctx.Err() != nil {
 		r.Skipped = "cancelled"
 		return r

@@ -69,7 +69,7 @@ function createRuntime(): Runtime {
   // ?mock&lang=en renders the mock in English for docs screenshots.
   const mockLocale = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "zh-Hans";
   const now = Math.floor(Date.now() / 1000);
-  let settings: Settings = { disabledGroups: [], ignored: [], custom: [] };
+  let settings: Settings = { disabledGroups: [], ignored: [], custom: [], modelFolders: [] };
   let theme = "system";
   // 占用增长：ToDesk（/Library 下的 dumps 在涨）和飞书（LarkShell）
   let growthConfig: GrowthConfig = { enabled: true, openAtLogin: false, dailyGB: 2, weeklyGB: 10, ignored: [] as string[], asked: true };
@@ -820,6 +820,19 @@ function createRuntime(): Runtime {
       id: "lmstudio", name: "LM Studio", path: home("~/.lmstudio/models"), installed: true,
       size: 0.9 * GB, files: 4, last: now - 74 * DAY,
       models: [mkModel("lmstudio-community/Qwen2.5-7B-GGUF", home("~/.lmstudio/models/lmstudio-community/Qwen2.5-7B-GGUF"), 0.9 * GB, 74)],
+    },
+    {
+      id: "llamacpp", name: "llama.cpp", path: home("~/Library/Caches/llama.cpp"), installed: true,
+      size: 4.8 * GB, files: 1, last: now - 19 * DAY,
+      models: [mkModel("ggml-org_Qwen3-8B-Q4_K_M.gguf", home("~/Library/Caches/llama.cpp/ggml-org_Qwen3-8B-Q4_K_M.gguf"), 4.8 * GB, 19)],
+    },
+    {
+      id: "comfyui", name: "ComfyUI", path: home("~/Documents/ComfyUI/models"), installed: true,
+      size: 6.5 * GB, files: 2, last: now - 52 * DAY,
+      models: [
+        mkModel("checkpoints/flux1-dev-fp8.safetensors", home("~/Documents/ComfyUI/models/checkpoints/flux1-dev-fp8.safetensors"), 5.9 * GB, 52),
+        mkModel("loras/detail-tweaker.safetensors", home("~/Documents/ComfyUI/models/loras/detail-tweaker.safetensors"), 0.6 * GB, 98),
+      ],
     },
   ];
   const modelSourceInfos: AIModelSourceInfo[] = modelSources.map(({ id, name, installed }) => ({ id, name, installed }));
