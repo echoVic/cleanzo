@@ -35,6 +35,7 @@ func TestGrowthMenuModel(t *testing.T) {
 		{label: "growth.tray.measure:", action: "measure"},
 		{label: "growth.tray.off:", action: "off"},
 		{},
+		{label: "menubar.tray.awakeOff:", action: "awake"},
 		{label: "menubar.tray.settings:", action: "settings"},
 		{label: "growth.tray.quit:", action: "quit"},
 	}
@@ -138,7 +139,7 @@ func TestGrowthMenuCommandsEndTheModel(t *testing.T) {
 		if running {
 			measure = "" // "measuring" cannot be clicked
 		}
-		if want := []string{"open", measure, "off", "", "settings", "quit"}; !slices.Equal(actions, want) {
+		if want := []string{"open", measure, "off", "", "awake", "settings", "quit"}; !slices.Equal(actions, want) {
 			t.Errorf("running %v: actions %v, want %v", running, actions, want)
 		}
 	}
@@ -152,7 +153,7 @@ func TestMenuBarOnlyMenu(t *testing.T) {
 	for _, it := range model {
 		actions = append(actions, it.action)
 	}
-	if want := []string{"open", "", "settings", "quit"}; !slices.Equal(actions, want) {
+	if want := []string{"open", "", "awake", "settings", "quit"}; !slices.Equal(actions, want) {
 		t.Errorf("actions %v, want %v", actions, want)
 	}
 	tail := menuBarMenuTail(labelsOnly)

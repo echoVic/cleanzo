@@ -1,5 +1,5 @@
 import { Cleaner, ThemeSettings, events } from "../../mygo";
-import type { Settings, SystemInfo, AppInfo, GrowthConfigPatch, GrowthSummary, MenuBarState, TrashReminderConfig, TrashReminderState } from "../../mygo";
+import type { Settings, SystemInfo, AppInfo, AwakeState, GrowthConfigPatch, GrowthSummary, MenuBarState, TrashReminderConfig, TrashReminderState } from "../../mygo";
 
 export type ThemePref = "system" | "light" | "dark";
 
@@ -23,6 +23,9 @@ export const settingsApi = {
   saveMenuBar: (items: string[]): Promise<void> => Cleaner.saveMenuBar(items),
   /** 别处改了读数（如菜单栏的设置）；返回取消订阅。 */
   onMenuBarUpdated: (fn: () => void): (() => void) => events.menuBarUpdated.on(() => fn()),
+  awake: (): Promise<AwakeState> => Cleaner.awake(),
+  setAwake: (active: boolean, minutes: number): Promise<AwakeState> => Cleaner.setAwake(active, minutes),
+  onAwakeUpdated: (fn: (state: AwakeState) => void): (() => void) => events.awakeUpdated.on(fn),
   pickFolder: (): Promise<string> => Cleaner.pickFolder(),
   fullDiskAccess: (): Promise<boolean> => Cleaner.fullDiskAccess(),
   openFullDiskAccessSettings: (): Promise<void> => Cleaner.openFullDiskAccessSettings(),

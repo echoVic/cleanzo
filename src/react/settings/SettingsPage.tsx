@@ -1,6 +1,6 @@
 import { isWindows } from "../../platform";
 import * as React from "react";
-import type { CustomFolder, GrowthConfig, GrowthConfigPatch, MenuBarState, Settings, TrashReminderConfig, TrashReminderState } from "../../mygo";
+import type { AwakeState, CustomFolder, GrowthConfig, GrowthConfigPatch, MenuBarState, Settings, TrashReminderConfig, TrashReminderState } from "../../mygo";
 import { Button, buttonVariants } from "../../ui/components/button";
 import { Checkbox } from "../../ui/components/checkbox";
 import { cn } from "../../ui/cn";
@@ -70,6 +70,9 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
   const growthReloadRef = React.useRef(false);
   const [menuBar, setMenuBar] = React.useState<MenuBarState | null>(null);
   const [menuBarBusy, setMenuBarBusy] = React.useState(false);
+  const [awake, setAwakeState] = React.useState<AwakeState | null>(null);
+  const [awakeMinutes, setAwakeMinutes] = React.useState<number>(0);
+  const [awakeBusy, setAwakeBusy] = React.useState(false);
   const [trash, setTrash] = React.useState<TrashReminderState | null>(null);
   const [trashBusy, setTrashBusy] = React.useState(false);
   const [trashError, setTrashError] = React.useState<unknown>(null);
@@ -251,6 +254,30 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
 
   React.useEffect(() => { void loadMenuBar(); }, [session, loadMenuBar]);
   React.useEffect(() => settingsApi.onMenuBarUpdated(() => { void loadMenuBar(); }), [loadMenuBar]);
+
+  React.useEffect(() => {
+    let current = true;
+    settingsApi.awake()
+      .then((s) => { if (current) setAwakeState(s.supported ? s : null); })
+      .catch(() => { if (current) setAwakeState(null); });
+    return () => { current = false; };
+  }, [session]);
+  React.useEffect(() => settingsApi.onAwakeUpdated((next) => {
+    setAwakeState(next.supported ? next : null);
+  }), []);
+
+  const toggleAwake = async (active: boolean, minutes: number) => {
+    if (awakeBusy) return;
+    setAwakeBusy(true);
+    try {
+      const next = await settingsApi.setAwake(active, minutes);
+      setAwakeState(next.supported ? next : null);
+    } catch (e) {
+      toast(errText(e), "err");
+    } finally {
+      setAwakeBusy(false);
+    }
+  };
 
   /** 勾选框改一项：整份列表发给 Go，之后回读；读数全关时 Go 可能顺带取消了开机启动，所以也重读增长配置。 */
   const saveMenuBar = async (items: string[]) => {
@@ -450,6 +477,43 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
   const statusText = readError
     ? t("settings.readFail", { msg: errText(readError) })
     : loading ? t("settings.loading") : "";
+
+  const awakeControl = awake?.supported ? (
+    <div className="setting-row setting-stack">
+      <div className="setting-row">
+        <label className="check">
+          <Checkbox
+            checked={awake.active}
+            disabled={awakeBusy}
+            onCheckedChange={(v) => void toggleAwake(v === true, awakeMinutes)}
+          />
+          <span>{t("settings.awake")}</span>
+        </label>
+        <select
+          id="awake-duration"
+          className="select"
+          aria-label={t("settings.awakeDuration")}
+          value={awakeMinutes}
+          disabled={awakeBusy}
+          onChange={(e) => {
+            const nextMinutes = Number(e.target.value);
+            setAwakeMinutes(nextMinutes);
+            if (awake.active) void toggleAwake(true, nextMinutes);
+          }}
+        >
+          <option value={0}>{t("settings.awakeIndefinite")}</option>
+          <option value={60}>{t("settings.awakeHours", { n: 1 })}</option>
+          <option value={120}>{t("settings.awakeHours", { n: 2 })}</option>
+          <option value={240}>{t("settings.awakeHours", { n: 4 })}</option>
+        </select>
+      </div>
+      <p className="muted small">
+        {awake.active && awake.until > 0
+          ? t("settings.awakeUntil", { time: new Date(awake.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) })
+          : t("settings.awakeNote")}
+      </p>
+    </div>
+  ) : null;
 
   return (
     <div className="cz-react">
@@ -686,6 +750,16 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
                 {!(growth.enabled || menuBar.items.length > 0 || trash?.config.enabled) && <p className="muted small">{t("settings.menubar.loginOff")}</p>}
               </div>
             )}
+            {awakeControl}
+          </div>
+        </section>
+      )}
+
+      {isWindows() && awakeControl && (
+        <section className="settings-section" id="settings-awake">
+          <h2>{t("settings.awakeSection")}</h2>
+          <div className="setting-block card">
+            {awakeControl}
           </div>
         </section>
       )}

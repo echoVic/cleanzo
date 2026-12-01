@@ -258,6 +258,14 @@ export interface AppUsage {
   quit: boolean;
 }
 
+/** AwakeState reports whether Cleanzo is preventing the system from sleeping. */
+export interface AwakeState {
+  supported: boolean;
+  active: boolean;
+  /** unix seconds; 0 when indefinite or inactive */
+  until: number;
+}
+
 /**
  * BatteryStatus mirrors what System Settings shows. Fields the system
  * does not report stay zero/empty and render as dashes.
@@ -1435,6 +1443,10 @@ export const Cleaner = {
   applyMCPChange(change: MCPChange): Promise<void> {
     return call("Cleaner.ApplyMCPChange", change);
   },
+  /** Awake reports the current keep-awake state. */
+  awake(): Promise<AwakeState> {
+    return call("Cleaner.Awake");
+  },
   /** BindCatalogSkillSource records a verified upstream tree and leaves local content in place. */
   bindCatalogSkillSource(folder: string, chosen: SkillOrigin): Promise<SkillUpdate> {
     return call("Cleaner.BindCatalogSkillSource", folder, chosen);
@@ -1855,6 +1867,10 @@ export const Cleaner = {
   searchSkillCatalog(query: string): Promise<SkillDiscoveryEntry[]> {
     return call("Cleaner.SearchSkillCatalog", query);
   },
+  /** SetAwake enables or disables keep-awake, optionally for a duration in minutes (0 = indefinite). */
+  setAwake(active: boolean, minutes: number): Promise<AwakeState> {
+    return call("Cleaner.SetAwake", active, minutes);
+  },
   /** TrashPath moves a directory (inside the user's home) to the Trash. */
   trashPath(path: string): Promise<TrashResult> {
     return call("Cleaner.TrashPath", path);
@@ -1949,6 +1965,8 @@ export const ThemeSettings = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
+  /** AwakeUpdated fires whenever keep-awake state changes. */
+  awakeUpdated: event<AwakeState>("awake:updated"),
   /**
    * GrowthUpdated tells pages that measuring started or finished, or that the
    * monitor's settings changed.

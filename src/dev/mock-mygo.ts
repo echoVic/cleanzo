@@ -1,6 +1,6 @@
 import type { Runtime, Channel } from "mygo-runtime";
 import type {
-  Cleaner, LanguageSettings, ThemeSettings, AppInfo, AppUpdate, BigItem, CleanResult, DirItem,
+  Cleaner, LanguageSettings, ThemeSettings, AppInfo, AppUpdate, AwakeState, BigItem, CleanResult, DirItem,
   DiskStat, JunkItem, JunkCleanEvent, LargeFile, OrphanItem, PhotoCluster, PhotoItem, Settings, CleanRecord,
   MachineInfo, StatusSample, SubItem, SystemInfo, UninstallDetail, GrowthApp, GrowthConfig, GrowthSummary,
   ProcessRow, ProcessSample, TrashReminderConfig,
@@ -74,6 +74,7 @@ function createRuntime(): Runtime {
   // 占用增长：ToDesk（/Library 下的 dumps 在涨）和飞书（LarkShell）
   let growthConfig: GrowthConfig = { enabled: true, openAtLogin: false, dailyGB: 2, weeklyGB: 10, ignored: [] as string[], asked: true };
   let menuBarItems: string[] = ["cpu", "mem"];
+  let awakeState: AwakeState = { supported: true, active: false, until: 0 };
   // 废纸篓提醒：和 Go 的默认一样，打开、超过 1 GB 提醒、在刘海处显示。
   let trashReminder: TrashReminderConfig = { enabled: true, thresholdGB: 1, island: true };
   const nowSec = () => Math.floor(Date.now() / 1000);
@@ -880,6 +881,15 @@ function createRuntime(): Runtime {
       };
     },
     "Cleaner.MenuBar": async () => ({ supported: true, items: menuBarItems, available: ["cpu", "mem", "gpu", "net", "disk", "temp", "battery"] }),
+    "Cleaner.Awake": async () => awakeState,
+    "Cleaner.SetAwake": async (active, minutes) => {
+      awakeState = {
+        supported: true,
+        active,
+        until: active && minutes > 0 ? nowSec() + minutes * 60 : 0,
+      };
+      return awakeState;
+    },
     // 和 Go 一样按固定顺序存；读数全关、后台监控和废纸篓提醒也关着时取消开机启动。
     "Cleaner.SaveMenuBar": async (items) => {
       menuBarItems = ["cpu", "mem", "gpu", "net", "disk", "temp", "battery"].filter((it) => items.includes(it));

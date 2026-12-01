@@ -24,6 +24,7 @@ var (
 	hidOK bool // the private IOHID event-system client
 	cgOK  bool // CoreGraphics displays
 	scOK  bool // SystemConfiguration
+	pmOK  bool // IOKit power assertions (keep awake)
 
 	// machTaskSelf is mach_task_self(), for IOServiceOpen and vm_deallocate.
 	machTaskSelf uint32
@@ -70,6 +71,13 @@ var (
 	ioConnectCallStructMethod         func(connect, selector uint32, in unsafe.Pointer, inSize uintptr, out unsafe.Pointer, outSize *uintptr) int32
 	ioCreatePlugInInterfaceForService func(service uint32, pluginType, interfaceType uintptr, iface *uintptr, score *int32) int32
 	ioDestroyPlugInInterface          func(iface uintptr) int32
+)
+
+// ---- IOKit Power Management (Keep Awake) --------------------------------------
+
+var (
+	ioPMAssertionCreateWithName func(assertionType uintptr, level uint32, name uintptr, id *uint32) int32
+	ioPMAssertionRelease        func(id uint32) int32
 )
 
 // ---- the IOHID event system (private; the temperature sensors) --------------
@@ -175,6 +183,11 @@ func iokitInit() bool {
 		cfKeyCallBacks, cfValueCallBacks = keys, values
 		// mach_task_self() is a macro that reads this variable.
 		machTaskSelf = *(*uint32)(*(*unsafe.Pointer)(unsafe.Pointer(&task)))
+
+		pmOK = bindFuncs(io, map[string]any{
+			"IOPMAssertionCreateWithName": &ioPMAssertionCreateWithName,
+			"IOPMAssertionRelease":        &ioPMAssertionRelease,
+		})
 
 		hidOK = bindFuncs(io, map[string]any{
 			"IOHIDEventSystemClientCreate":       &hidClientCreate,
@@ -373,4 +386,34 @@ func comFunc(iface, off uintptr) uintptr {
 	table := *(*uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&iface)))
 	slot := table + off
 	return *(*uintptr)(*(*unsafe.Pointer)(unsafe.Pointer(&slot)))
+}
+
+const (
+	ioPMAssertionTypePreventUserIdleSystemSleep = "PreventUserIdleSystemSleep"
+	ioPMAssertionLevelOn                        = 255
+)
+
+func pmCreatePreventSleep(reason string) (uint32, bool) {
+	if !iokitInit() || !pmOK {
+		return 0, false
+	}
+	if reason == "" {
+		reason = "Cleanzo Keep Awake"
+	}
+	typ := cfStr(ioPMAssertionTypePreventUserIdleSystemSleep)
+	name := cfStr(reason)
+	defer cfRelease(typ)
+	defer cfRelease(name)
+	var id uint32
+	if ioPMAssertionCreateWithName(typ, ioPMAssertionLevelOn, name, &id) != 0 || id == 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func pmReleaseAssertion(id uint32) bool {
+	if id == 0 || !iokitInit() || !pmOK {
+		return false
+	}
+	return ioPMAssertionRelease(id) == 0
 }

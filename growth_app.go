@@ -67,7 +67,7 @@ func registerGrowthLifecycle() {
 	})
 	// Quitting closes every window first: a panel held open for a quit under
 	// way must not cancel it, nor the logout it may be part of.
-	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { markTrashReminderQuitting(); menuBarReleaseAll() })
+	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { markTrashReminderQuitting(); menuBarReleaseAll(); awakeStop() })
 	mygo.App.OnQuitCanceled(resetTrashReminderQuitting)
 	// The menu's labels, the tooltips and the readings' labels follow the
 	// app's language. mygo calls this on the main thread.
@@ -80,7 +80,7 @@ func registerGrowthLifecycle() {
 // residentOn tells whether Cleanzo stays open without windows: monitoring is
 // on, the menu bar shows a reading, or Trash reminders are enabled.
 func residentOn() bool {
-	return loadGrowthConfig(growthDir()).Enabled || menuBarOn() || trashReminderOn()
+	return loadGrowthConfig(growthDir()).Enabled || menuBarOn() || trashReminderOn() || awakeActive()
 }
 
 // growthKeepRunning tells whether closing the last window leaves the app
@@ -308,7 +308,8 @@ func applyResident(g GrowthConfig, mb menuBarConfig) error {
 	if !growthSupported() || !mygo.App.IsReady() {
 		return nil
 	}
-	resident := g.Enabled || len(mb.Items) > 0 || trashReminderOn()
+	persistent := g.Enabled || len(mb.Items) > 0 || trashReminderOn()
+	resident := persistent || awakeActive()
 	var model []growthMenuItem
 	var tip string
 	if resident {
@@ -324,7 +325,7 @@ func applyResident(g GrowthConfig, mb menuBarConfig) error {
 		} else {
 			hideGrowthTray()
 		}
-		if want := resident && g.OpenAtLogin; mygo.App.OpenAtLogin() != want {
+		if want := persistent && g.OpenAtLogin; mygo.App.OpenAtLogin() != want {
 			loginErr = mygo.App.SetOpenAtLogin(want)
 		}
 		if !resident && windowsOpen() == 0 {
@@ -494,6 +495,7 @@ func menuBarOnlyMenu(text func(string, map[string]string) string) []growthMenuIt
 func menuBarMenuTail(text func(string, map[string]string) string) []growthMenuItem {
 	return []growthMenuItem{
 		{},
+		{label: awakeMenuLabel(text), action: "awake"},
 		{label: text("menubar.tray.settings", nil), action: "settings"},
 		{label: text("growth.tray.quit", nil), action: "quit"},
 	}
@@ -525,6 +527,12 @@ func growthMenuAction(it growthMenuItem) {
 		growth.run(true)
 	case "off":
 		go turnOffGrowth() // it waits for growthConfigMu, which the main thread must not
+	case "awake":
+		go func() {
+			if _, err := (Cleaner{}).SetAwake(!awakeActive(), 0); err != nil {
+				log.Println("awake:", err)
+			}
+		}()
 	case "settings":
 		menuBarGo(MenuBarTarget{Page: "settings", Tab: "menubar"})
 	case "quit":

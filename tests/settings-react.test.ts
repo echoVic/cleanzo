@@ -188,6 +188,8 @@ async function renameFailsPage(env: Changes) {
   env.spy(settingsApi, "menuBar").mockImplementation(async () => ({ supported: false }) as never);
   env.spy(settingsApi, "trashReminder").mockImplementation(async () => ({ supported: false }) as never);
   env.spy(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {});
+  env.spy(settingsApi, "awake").mockImplementation(async () => ({ supported: false, active: false, until: 0 }));
+  env.spy(settingsApi, "onAwakeUpdated").mockImplementation(() => () => {});
   env.spy(growthApi, "onUpdated").mockImplementation(() => () => {});
   const page = env.page(SettingsPage, { callbacks: { changeLanguage: async () => {} }, session: 0 });
   await page.settle();
@@ -269,6 +271,8 @@ test("settings page lets the user add, rename, toggle and remove custom AI model
     env.spy(settingsApi, "menuBar").mockImplementation(async () => ({ supported: false }) as never);
     env.spy(settingsApi, "trashReminder").mockImplementation(async () => ({ supported: false }) as never);
     env.spy(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {});
+    env.spy(settingsApi, "awake").mockImplementation(async () => ({ supported: false, active: false, until: 0 }));
+    env.spy(settingsApi, "onAwakeUpdated").mockImplementation(() => () => {});
     env.spy(growthApi, "onUpdated").mockImplementation(() => () => {});
 
     const page = env.page(SettingsPage, { callbacks: { changeLanguage: async () => {} }, session: 0 });
@@ -286,4 +290,92 @@ test("settings page lets the user add, rename, toggle and remove custom AI model
     await page.settle();
     expect(saved.modelFolders?.map((f) => f.path)).toEqual(["/Users/a/Weights", "/Users/a/GGUF"]);
   } finally { env.restore(); }
+});
+
+test("settings page toggles Keep Awake and updates duration", async () => {
+  const { setLang } = await import("./setup-dom");
+  setLang("en");
+  const { changes } = await import("./page-harness");
+  const { SettingsPage } = await import("../src/react/settings/SettingsPage");
+  const { settingsApi } = await import("../src/react/settings/api");
+  const { growthApi } = await import("../src/react/growth/api");
+  const { t } = await import("../src/i18n");
+  const env = changes();
+  try {
+    const awakeCalls: [boolean, number][] = [];
+    env.spy(settingsApi, "getSettings").mockImplementation(async () => settings());
+    env.spy(settingsApi, "info").mockImplementation(async () => ({ version: "1.0.0" }) as never);
+    env.spy(settingsApi, "fullDiskAccess").mockImplementation(async () => true);
+    env.spy(settingsApi, "getTheme").mockImplementation(async () => "system");
+    env.spy(settingsApi, "growthSummary").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "menuBar").mockImplementation(async () => ({ supported: true, items: ["cpu"], available: ["cpu"] }) as never);
+    env.spy(settingsApi, "trashReminder").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {});
+    env.spy(settingsApi, "awake").mockImplementation(async () => ({ supported: true, active: false, until: 0 }));
+    env.spy(settingsApi, "onAwakeUpdated").mockImplementation(() => () => {});
+    env.spy(settingsApi, "setAwake").mockImplementation(async (active, minutes) => {
+      awakeCalls.push([active, minutes]);
+      return { supported: true, active, until: active && minutes > 0 ? 1_700_000_000 : 0 };
+    });
+    env.spy(growthApi, "onUpdated").mockImplementation(() => () => {});
+
+    const page = env.page(SettingsPage, { callbacks: { changeLanguage: async () => {} }, session: 0 });
+    await page.settle();
+
+    const awakeLabel = page.find((el) => el.type === "label" && JSON.stringify(el.props.children).includes(t("settings.awake")))!;
+    const awakeCheckbox = awakeLabel.props.children[0];
+    awakeCheckbox.props.onCheckedChange(true);
+    await page.settle();
+
+    const selectEl = page.find((el) => el.type === "select" && el.props.id === "awake-duration")!;
+    selectEl.props.onChange({ target: { value: "120" } });
+    await page.settle();
+
+    expect(awakeCalls).toEqual([[true, 0], [true, 120]]);
+  } finally { env.restore(); }
+});
+
+test("settings page shows Keep Awake card on Windows even without menu bar", async () => {
+  const { setLang } = await import("./setup-dom");
+  setLang("en");
+  const { setPlatformForTest } = await import("../src/platform");
+  const { changes } = await import("./page-harness");
+  const { SettingsPage } = await import("../src/react/settings/SettingsPage");
+  const { settingsApi } = await import("../src/react/settings/api");
+  const { growthApi } = await import("../src/react/growth/api");
+  const { t } = await import("../src/i18n");
+  const env = changes();
+  setPlatformForTest("win32");
+  try {
+    const awakeCalls: [boolean, number][] = [];
+    env.spy(settingsApi, "getSettings").mockImplementation(async () => settings());
+    env.spy(settingsApi, "info").mockImplementation(async () => ({ version: "1.0.0" }) as never);
+    env.spy(settingsApi, "fullDiskAccess").mockImplementation(async () => true);
+    env.spy(settingsApi, "getTheme").mockImplementation(async () => "system");
+    env.spy(settingsApi, "growthSummary").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "menuBar").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "trashReminder").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {});
+    env.spy(settingsApi, "awake").mockImplementation(async () => ({ supported: true, active: false, until: 0 }));
+    env.spy(settingsApi, "onAwakeUpdated").mockImplementation(() => () => {});
+    env.spy(settingsApi, "setAwake").mockImplementation(async (active, minutes) => {
+      awakeCalls.push([active, minutes]);
+      return { supported: true, active, until: 0 };
+    });
+    env.spy(growthApi, "onUpdated").mockImplementation(() => () => {});
+
+    const page = env.page(SettingsPage, { callbacks: { changeLanguage: async () => {} }, session: 0 });
+    await page.settle();
+    expect(page.find((el) => el.props.id === "settings-menubar")).toBeUndefined();
+    expect(page.find((el) => el.props.id === "settings-awake")).toBeDefined();
+    expect(page.text()).toContain(t("settings.awakeSection"));
+
+    const awakeLabel = page.find((el) => el.type === "label" && JSON.stringify(el.props.children).includes(t("settings.awake")))!;
+    awakeLabel.props.children[0].props.onCheckedChange(true);
+    await page.settle();
+    expect(awakeCalls).toEqual([[true, 0]]);
+  } finally {
+    setPlatformForTest(undefined);
+    env.restore();
+  }
 });

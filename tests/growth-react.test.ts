@@ -423,6 +423,8 @@ async function growthSettingsHarness(snapshot: GrowthState, menuBarItems: string
       if (items.length === 0 && !snapshot.config.enabled) snapshot = { ...snapshot, config: { ...snapshot.config, openAtLogin: false } };
     }),
     spyOn(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {}),
+    spyOn(settingsApi, "awake").mockResolvedValue({ supported: false, active: false, until: 0 }),
+    spyOn(settingsApi, "onAwakeUpdated").mockImplementation(() => () => {}),
     spyOn(growthApi, "onUpdated").mockImplementation((fn) => {
       updated = () => fn(snapshot.status);
       return () => { updated = () => {}; };
@@ -479,7 +481,7 @@ test("增长设置：关监控后回读后端的开机启动值，保存期间�
   const page = await growthSettingsHarness(state({ config }));
   try {
     await page.settle();
-    expect(page.headings().slice(0, 4)).toEqual([t("settings.general"), t("nav.clean"), t("settings.menubar"), t("settings.growth")]);
+    expect(page.headings().slice(0, 5)).toEqual([t("settings.general"), t("nav.clean"), t("nav.aispace"), t("settings.menubar"), t("settings.growth")]);
     expect(page.checkbox(t("settings.menubar.login"))?.disabled).toBe(false);
     expect(page.select("growth-daily")?.children.map((option: any) => option.props.value)).toEqual([1, 2, 5, 10]);
     expect(page.select("growth-weekly")?.children.map((option: any) => option.props.value)).toEqual([5, 10, 20, 50]);
