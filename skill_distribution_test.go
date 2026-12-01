@@ -74,3 +74,30 @@ func TestDeploySkillRejectsForeignSourceAndTraversal(t *testing.T) {
 		t.Fatalf("unexpected destination writes: %v", err)
 	}
 }
+
+func TestSkillDistributionIncludesZCodeAgyTrae(t *testing.T) {
+	home := skillFixture(t)
+	writeSkill(t, filepath.Join(home, ".gemini", "skills", "sample"), "gemini-shared")
+	writeSkill(t, filepath.Join(home, ".zcode", "skills", "sample"), "zcode-local")
+	writeSkill(t, filepath.Join(home, ".trae", "skills", "sample"), "trae-local")
+	rows, err := (Cleaner{}).ListSkillDistribution(context.Background(), "sample")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byTool := map[string]SkillDeployment{}
+	for _, row := range rows {
+		byTool[row.Tool] = row
+	}
+	if got := byTool["agy"]; got.State != "absent" || !got.Shared || got.Availability != "shared" {
+		t.Fatalf("agy = %+v", got)
+	}
+	if got := byTool["zcode"]; got.State != "directory" || got.Availability != "direct" {
+		t.Fatalf("zcode = %+v", got)
+	}
+	if got := byTool["trae"]; got.State != "directory" || got.Availability != "direct" {
+		t.Fatalf("trae = %+v", got)
+	}
+	if got := byTool["trae-cn"]; got.State != "absent" || got.Availability != "unknown" {
+		t.Fatalf("trae-cn = %+v", got)
+	}
+}

@@ -83,11 +83,21 @@ func mcpClients() []mcpClient {
 			base = filepath.Join(h, ".config")
 		}
 		homeConfig = filepath.Join(base, "opencode")
+		if runtime.GOOS == "windows" {
+			if appData := os.Getenv("APPDATA"); filepath.IsAbs(appData) && within(canonical(appData), canonical(h)) {
+				winDir := filepath.Join(appData, "opencode")
+				if fileExists(filepath.Join(winDir, "opencode.json")) || fileExists(filepath.Join(winDir, "opencode.jsonc")) {
+					homeConfig = winDir
+				}
+			}
+		}
 	}
 	clients := []mcpClient{
 		{"claude", filepath.Join(h, ".claude.json"), "mcpServers"},
 		{"codex", filepath.Join(codex, "config.toml"), "mcp_servers"},
 		{"gemini", filepath.Join(gemini, ".gemini", "settings.json"), "mcpServers"},
+		{"agy", filepath.Join(h, ".gemini", "antigravity-cli", "mcp_config.json"), "mcpServers"},
+		{"zcode", filepath.Join(h, ".zcode", "cli", "config.json"), "mcpServers"},
 	}
 	if custom := os.Getenv("OPENCODE_CONFIG"); filepath.IsAbs(custom) {
 		if filepath.Ext(custom) == ".jsonc" || filepath.Ext(custom) == ".json" {
@@ -106,6 +116,7 @@ func mcpClients() []mcpClient {
 
 func (s mcpClient) codex() bool    { return s.ID == "codex" }
 func (s mcpClient) opencode() bool { return strings.HasPrefix(s.ID, "opencode") }
+func (s mcpClient) zcode() bool    { return s.ID == "zcode" }
 func (s mcpClient) backupPath() string {
 	sum := sha256.Sum256([]byte(filepath.Clean(s.Path)))
 	return filepath.Join(filepath.Dir(configPath()), "mcp-backups", s.ID+"-"+hex.EncodeToString(sum[:8])+".bak")
@@ -166,6 +177,13 @@ func parseMCPConfig(client mcpClient, raw []byte) (map[string]any, error) {
 		value.Standardize()
 		if err := decodeMCPJSON(value.Pack(), &root); err != nil || root == nil {
 			return nil, errors.New("invalid-config")
+		}
+	}
+	if client.zcode() {
+		if mcpSection, ok := root["mcp"].(map[string]any); ok {
+			if nested, ok := mcpSection["servers"].(map[string]any); ok {
+				return nested, nil
+			}
 		}
 	}
 	value, exists := root[client.Field]
@@ -327,7 +345,7 @@ func (Cleaner) ListMCPConfigs(ctx context.Context) []MCPConfig {
 			break
 		}
 		body, info, err := readMCPConfig(client.Path)
-		row := MCPConfig{Tool: client.ID, Path: client.Path, Exists: info != nil, Revision: mcpRevision(body, info != nil), CanToggle: client.codex() || client.opencode(), HasBackup: fileExists(client.backupPath()), Servers: []MCPServer{}}
+		row := MCPConfig{Tool: client.ID, Path: client.Path, Exists: info != nil, Revision: mcpRevision(body, info != nil), CanToggle: client.codex() || client.opencode() || client.zcode(), HasBackup: fileExists(client.backupPath()), Servers: []MCPServer{}}
 		if err != nil {
 			row.Error = mcpReadError(err)
 			configs = append(configs, row)

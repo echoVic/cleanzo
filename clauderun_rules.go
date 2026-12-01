@@ -915,3 +915,67 @@ func oneLine(s string, width int) string {
 	}
 	return string(line)
 }
+
+// claudeRowIsMCP reports whether r or any process folded into it runs an MCP server.
+func claudeRowIsMCP(r claudeRow) bool {
+	if claudeIsMCPArgs(r.Lead.Args) {
+		return true
+	}
+	return slices.ContainsFunc(r.Folded, func(f claudeProc) bool {
+		return claudeIsMCPArgs(f.Args)
+	})
+}
+
+// claudeIsMCPArgs detects MCP server command invocations from process arguments.
+func claudeIsMCPArgs(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	skipNext := false
+	seenCmd := false
+	for _, raw := range args {
+		tok := strings.TrimSpace(raw)
+		if tok == "" {
+			continue
+		}
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if !seenCmd && isAssignment(tok) {
+			continue
+		}
+		lower := strings.ToLower(tok)
+		if !seenCmd {
+			seenCmd = true
+		} else {
+			if lower == "-c" || lower == "-e" || lower == "--eval" || lower == "--message" {
+				skipNext = true
+				continue
+			}
+			if lower == "mcp" {
+				return true
+			}
+		}
+		if strings.Contains(lower, "@modelcontextprotocol/") || // slash-ok: npm scope name
+			strings.Contains(lower, "mcp-server") ||
+			strings.Contains(lower, "mcp_server") ||
+			strings.Contains(lower, "fastmcp") {
+			return true
+		}
+		base := lower
+		if idx := strings.LastIndexAny(base, `/\`); idx >= 0 { // slash-ok: executable base name
+			base = base[idx+1:]
+		}
+		if at := strings.LastIndexByte(base, '@'); at > 0 {
+			base = base[:at]
+		}
+		for _, ext := range []string{".js", ".mjs", ".cjs", ".ts", ".py", ".exe"} {
+			base = strings.TrimSuffix(base, ext)
+		}
+		if strings.HasSuffix(base, "-mcp") || strings.HasSuffix(base, "_mcp") || base == "mcp-proxy" || base == "mcp-remote" {
+			return true
+		}
+	}
+	return false
+}

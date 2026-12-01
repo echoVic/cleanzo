@@ -154,7 +154,7 @@ test("endToast: all ended is an ok toast; what is still running or changed follo
 
 test("the Running tab's strings read in Chinese and English with the same placeholders", () => {
   const keys = (Object.keys(dict.zh) as (keyof typeof dict.zh)[]).filter((k) => k === "ai.tabs" || k.startsWith("ai.tab.") || k.startsWith("ai.run."));
-  expect(keys.length).toBe(41);
+  expect(keys.length).toBe(42);
   const holes = (s: string) => [...s.matchAll(/\{(\w+)[|}]/g)].map((m) => m[1]).sort();
   const en: Readonly<Record<string, string>> = dict.en;
   for (const k of keys) {
@@ -613,5 +613,21 @@ test("panel: a failed read says so with Retry and keeps the last list", async ()
     expect(p.reads).toBe(3);
     expect(p.page.text()).not.toContain(t("ai.run.error"));
     expect(p.sessionPids()).toEqual([2]);
+  } finally { env.restore(); }
+});
+
+test("panel: renders MCP badge only for MCP server processes", async () => {
+  const env = changes();
+  try {
+    const p = await panel(env, [
+      ok(reading({
+        left: [left("L1", [
+          proc(101, { command: "npx @modelcontextprotocol/server-memory", mcp: true }),
+          proc(102, { command: "node server.js" }),
+        ])],
+      })),
+    ]);
+    expect(textOf(p.row(101))).toContain(t("ai.run.mcp"));
+    expect(textOf(p.row(102))).not.toContain(t("ai.run.mcp"));
   } finally { env.restore(); }
 });

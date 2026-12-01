@@ -422,6 +422,9 @@ function createRuntime(): Runtime {
     { tool: "agents", name: "~/.agents", path: home("~/.agents/skills"), count: 5 },
     { tool: "claude", name: "Claude Code", path: home("~/.claude/skills"), count: 4 },
     { tool: "codex", name: "Codex", path: home("~/.codex/skills"), count: 1 },
+    { tool: "agy", name: "Antigravity CLI", path: home("~/.gemini/antigravity-cli/skills"), count: 0 },
+    { tool: "zcode", name: "ZCode", path: home("~/.zcode/skills"), count: 0 },
+    { tool: "trae", name: "TRAE", path: home("~/.trae/skills"), count: 0 },
   ];
   let mockMCPRevision = 1;
   const mockMCPConfigs: MCPConfig[] = [
@@ -429,6 +432,10 @@ function createRuntime(): Runtime {
       servers: [{ name: "docs", transport: "http", endpoint: "https://example.com", enabled: true, issue: "", alsoIn: ["claude"] }] },
     { tool: "claude", path: home("~/.claude.json"), revision: "1", exists: true, readOnly: false, canToggle: false, hasBackup: false, error: "",
       servers: [{ name: "docs", transport: "http", endpoint: "https://example.com", enabled: true, issue: "", alsoIn: ["codex"] }] },
+    { tool: "agy", path: home("~/.gemini/antigravity-cli/mcp_config.json"), revision: "1", exists: true, readOnly: false, canToggle: false, hasBackup: false, error: "",
+      servers: [{ name: "cleanzo", transport: "stdio", endpoint: "cleanzo", enabled: true, issue: "", alsoIn: [] }] },
+    { tool: "zcode", path: home("~/.zcode/cli/config.json"), revision: "1", exists: true, readOnly: false, canToggle: true, hasBackup: false, error: "",
+      servers: [] },
   ];
   const mockMCPBackups = new Map<string, MCPConfig["servers"]>();
 
@@ -631,6 +638,68 @@ function createRuntime(): Runtime {
         mkPart({ id: "orca.config", path: home("~/.orca/config.toml"), level: "protected", size: 4096, files: 1 }),
         mkPart({ id: "orca.auth", path: home("~/.orca/auth.json"), level: "protected", size: 4096, files: 1 }),
         mkPart({ id: "unknown:rewind", name: "rewind", path: home("~/.orca/rewind"), level: "unknown", size: 64 * MB, files: 210 }),
+      ],
+    }),
+    // ZCode：桌面端与 CLI 共用 ~/.zcode，另有桌面端 Electron 缓存。
+    mkTool({
+      id: "zcode", name: "ZCode", path: home("~/.zcode"), installed: true, running: false,
+      size: 6.4 * GB,
+      parts: [
+        mkPart({
+          id: "zcode.oldReleases", path: home("~/.zcode/lite/releases"), level: "safe", size: 840 * MB, files: 2, keep: "0.9.1", runSafe: true,
+          groups: [
+            mkGroup({ key: "0.8.0", label: "0.8.0", path: home("~/.zcode/lite/releases/0.8.0"), size: 410 * MB, count: 1, ageDays: 45 }),
+            mkGroup({ key: "0.8.5", label: "0.8.5", path: home("~/.zcode/lite/releases/0.8.5"), size: 430 * MB, count: 1, ageDays: 20 }),
+          ],
+        }),
+        mkPart({ id: "zcode.modelRollout", path: home("~/.zcode/cli/rollout"), level: "safe", size: 920 * MB, files: 185 }),
+        mkPart({ id: "zcode.stdioTraffic", path: home("~/.zcode/v2/dev/stdio-traffic"), level: "safe", size: 640 * MB, files: 92 }),
+        mkPart({ id: "zcode.v2Logs", path: home("~/.zcode/v2/logs"), level: "safe", size: 78 * MB, files: 24 }),
+        mkPart({ id: "zcode.desktop.cache", path: home("~/Library/Application Support/ZCode/session/Cache"), level: "safe", size: 310 * MB, files: 1420 }),
+        mkPart({ id: "zcode.desktop.webCache", path: home("~/Library/Application Support/ZCode/session/Partitions/zcode-embedded-browser/Cache"), level: "safe", size: 190 * MB, files: 680 }),
+        mkPart({
+          id: "zcode.subagentTranscripts", path: home("~/.zcode/cli/agents/*/*/transcript.jsonl"), level: "optional", size: 540 * MB, files: 28, runSafe: true,
+          top: [
+            { name: "transcript.jsonl", path: home("~/.zcode/cli/agents/sess_1/agent_a/transcript.jsonl"), size: 48 * MB, isDir: false, last: now - 12 * DAY },
+            { name: "transcript.jsonl", path: home("~/.zcode/cli/agents/sess_2/agent_b/transcript.jsonl"), size: 22 * MB, isDir: false, last: now - 5 * DAY },
+          ],
+          more: 26,
+        }),
+        mkPart({ id: "zcode.backups", path: home("~/.zcode/backup"), level: "optional", size: 1.4 * GB, files: 640 }),
+        mkPart({ id: "zcode.cliDb", path: home("~/.zcode/cli/db/db.sqlite"), level: "protected", size: 680 * MB, files: 1 }),
+        mkPart({ id: "zcode.credentials", path: home("~/.zcode/v2/credentials.json"), level: "protected", size: 4096, files: 1 }),
+        mkPart({ id: "zcode.cliPlugins", path: home("~/.zcode/cli/plugins"), level: "protected", size: 420 * MB, files: 1800 }),
+        mkPart({ id: "unknown:agent", name: "agent", path: home("~/.zcode/agent"), level: "unknown", size: 42 * MB, files: 85 }),
+      ],
+    }),
+    // OpenCode：~/.local/share/opencode, ~/.cache/opencode, ~/.config/opencode
+    mkTool({
+      id: "opencode", name: "OpenCode", path: home("~/.local/share/opencode"), installed: true, running: false,
+      size: 980 * MB,
+      parts: [
+        mkPart({ id: "opencode.toolOutput", path: home("~/.local/share/opencode/tool-output"), level: "safe", size: 410 * MB, files: 140, runSafe: true }),
+        mkPart({ id: "opencode.logs", path: home("~/.local/share/opencode/log"), level: "safe", size: 84 * MB, files: 18, runSafe: true }),
+        mkPart({ id: "opencode.snapshots", path: home("~/.local/share/opencode/snapshot"), level: "optional", size: 280 * MB, files: 360 }),
+        mkPart({ id: "opencode.database", path: home("~/.local/share/opencode/opencode.db"), level: "protected", size: 196 * MB, files: 1 }),
+        mkPart({ id: "opencode.config", path: home("~/.config/opencode/opencode.json"), level: "protected", size: 10 * 1024, files: 1 }),
+      ],
+    }),
+    // Antigravity CLI：~/.gemini/antigravity-cli
+    mkTool({
+      id: "agy", name: "Antigravity CLI", path: home("~/.gemini/antigravity-cli"), installed: true, running: false,
+      size: 1.8 * GB,
+      parts: [
+        mkPart({
+          id: "agy.conversations", path: home("~/.gemini/antigravity-cli/brain"), level: "sensitive", size: 1.4 * GB, files: 280, runSafe: true,
+          groups: [
+            mkGroup({ key: "2026/08", label: "2026-08", path: home("~/.gemini/antigravity-cli/brain"), size: 520 * MB, count: 9, ageDays: 65 }),
+            mkGroup({ key: "2026/09", label: "2026-09", path: home("~/.gemini/antigravity-cli/brain"), size: 610 * MB, count: 11, ageDays: 35 }),
+            mkGroup({ key: "2026/10", label: "2026-10", path: home("~/.gemini/antigravity-cli/brain"), size: 270 * MB, count: 5, ageDays: 0, recent: 1 }),
+          ],
+        }),
+        mkPart({ id: "agy.logs", path: home("~/.gemini/antigravity-cli/logs"), level: "safe", size: 190 * MB, files: 45, runSafe: true }),
+        mkPart({ id: "agy.mcpCache", path: home("~/.gemini/antigravity-cli/mcp"), level: "safe", size: 42 * MB, files: 68 }),
+        mkPart({ id: "agy.settings", path: home("~/.gemini/antigravity-cli/settings.json"), level: "protected", size: 8192, files: 1 }),
       ],
     }),
   ];

@@ -71,7 +71,8 @@ type ClaudeProc struct {
 	Worktree string         `json:"worktree"` // the linked worktree Cwd is in; "" for none
 	Ports    []int          `json:"ports"`    // listening TCP ports, ascending
 	Memory   uint64         `json:"memory"`   // footprint, folded processes included
-	Folded   []ClaudeTarget `json:"folded"`   // the processes folded into this row
+	MCP      bool           `json:"mcp,omitempty"`
+	Folded   []ClaudeTarget `json:"folded"` // the processes folded into this row
 }
 
 // ClaudeTarget names a process to end by pid and start time.
@@ -306,6 +307,7 @@ func (v claudeView) row(r claudeRow) ClaudeProc {
 		Cwd:     v.src.cwd(r.Lead.Pid),
 		Ports:   append([]int{}, v.ports[r.Lead.Pid]...),
 		Memory:  v.src.footprint(r.Lead.Pid),
+		MCP:     claudeRowIsMCP(r),
 		Folded:  make([]ClaudeTarget, 0, len(r.Folded)),
 	}
 	p.Worktree = claudeWorktree(p.Cwd)

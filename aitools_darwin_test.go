@@ -97,7 +97,7 @@ func TestListAITools(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := (Cleaner{}).ListAITools()
-	if len(list) != 4 || list[0].ID != "claude" || list[0].Installed || list[1].ID != "codex" || !list[1].Installed || list[1].Name != "Codex" || list[2].ID != "trae" || list[2].Installed || list[3].ID != "orca" || list[3].Name != "Orca" || list[3].Installed {
+	if len(list) != 7 || list[0].ID != "claude" || list[0].Installed || list[1].ID != "codex" || !list[1].Installed || list[1].Name != "Codex" || list[2].ID != "trae" || list[2].Installed || list[3].ID != "orca" || list[3].Name != "Orca" || list[3].Installed || list[4].ID != "zcode" || list[4].Name != "ZCode" || list[4].Installed || list[5].ID != "opencode" || list[5].Name != "OpenCode" || list[5].Installed || list[6].ID != "agy" || list[6].Name != "Antigravity CLI" || list[6].Installed {
 		t.Fatalf("list = %+v", list)
 	}
 	// TRAE counts as installed with only its IDE.
@@ -128,6 +128,51 @@ func TestListAITools(t *testing.T) {
 	mustMkdir(t, filepath.Join(home, ".orca"))
 	if list := (Cleaner{}).ListAITools(); !list[3].Installed {
 		t.Fatalf("orca = %+v", list[3])
+	}
+	// ZCode is installed when ~/.zcode or its desktop Application Support folder is a directory.
+	if err := os.WriteFile(filepath.Join(home, ".zcode"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if list := (Cleaner{}).ListAITools(); list[4].Installed {
+		t.Fatalf("zcode as a file = %+v", list[4])
+	}
+	if err := os.Remove(filepath.Join(home, ".zcode")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, "elsewhere"), filepath.Join(home, ".zcode")); err != nil {
+		t.Fatal(err)
+	}
+	if list := (Cleaner{}).ListAITools(); list[4].Installed {
+		t.Fatalf("zcode as a link = %+v", list[4])
+	}
+	if err := os.Remove(filepath.Join(home, ".zcode")); err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, filepath.Join(home, ".zcode"))
+	if list := (Cleaner{}).ListAITools(); !list[4].Installed {
+		t.Fatalf("zcode = %+v", list[4])
+	}
+	if err := os.RemoveAll(filepath.Join(home, ".zcode")); err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, filepath.Join(home, "Library/Application Support/ZCode Preview"))
+	if list := (Cleaner{}).ListAITools(); !list[4].Installed {
+		t.Fatalf("zcode preview desktop = %+v", list[4])
+	}
+	if err := os.RemoveAll(filepath.Join(home, "Library/Application Support/ZCode Preview")); err != nil {
+		t.Fatal(err)
+	}
+	mustMkdir(t, filepath.Join(home, "Library/Application Support/ZCode"))
+	if list := (Cleaner{}).ListAITools(); !list[4].Installed {
+		t.Fatalf("zcode desktop = %+v", list[4])
+	}
+	mustMkdir(t, filepath.Join(home, ".cache", "opencode"))
+	if list := (Cleaner{}).ListAITools(); !list[5].Installed {
+		t.Fatalf("opencode cache root = %+v", list[5])
+	}
+	mustMkdir(t, filepath.Join(home, ".gemini", "antigravity-cli"))
+	if list := (Cleaner{}).ListAITools(); !list[6].Installed {
+		t.Fatalf("agy home = %+v", list[6])
 	}
 }
 
@@ -1045,6 +1090,389 @@ func TestCleanAIToolsOrcaRunning(t *testing.T) {
 	}
 }
 
+// zcodeFixture lays out ZCode's ~/.zcode and desktop Application Support folders
+// with safe, optional, protected, and unknown files.
+func zcodeFixture(t *testing.T) string {
+	t.Helper()
+	home := aiFixture(t)
+	now := aiNow()
+	old, recent := now.Add(-40*24*time.Hour), now.Add(-2*time.Hour)
+	writeAt := func(base, rel string, size int, mod time.Time) {
+		t.Helper()
+		p := filepath.Join(home, base, rel)
+		mustMkdir(t, filepath.Dir(p))
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mod, mod); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(rel string, size int, mod time.Time) { writeAt(".zcode", rel, size, mod) }
+
+	// Releases: 0.8.0 is old, 0.9.0 is current.
+	write("lite/releases/0.8.0/bin/zcode-lite", 8192, old)
+	write("lite/releases/0.9.0/bin/zcode-lite", 8192, old)
+	if err := os.Symlink(filepath.Join(home, ".zcode/lite/releases/0.9.0"), filepath.Join(home, ".zcode/lite/current")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Safe parts under ~/.zcode.
+	write("cli/rollout/model-io-1.jsonl", 4096, old)
+	write("cli/debug/model-io-dev.jsonl", 4096, old)
+	write("v2/dev/stdio-traffic/w1/latest.ndjson", 4096, old)
+	write("v2/dev/zcode-stdio-tap.json", 200, old)
+	write("v2/acp-traffic-proxy/trace.log", 4096, old)
+	write("v2/acp-stream-diagnostics/stream.json", 4096, old)
+	write("v2/logs/main.log", 4096, old)
+	write("cli/log/cli.log", 4096, old)
+	write("logs/app.log", 4096, old)
+	write("v2/perf/startup.json", 4096, old)
+	write("v2/crash/archive/dump-1.dmp", 4096, old)
+	write("v2/crash/live/pending/current.dmp", 4096, recent)
+	write("computer-use/run/helper.exit.log", 4096, old)
+	write("computer-use/run/.tokens", 128, old)
+	write("export-log/logs.zip", 4096, old)
+	write("export-log-stage/tmp.txt", 4096, old)
+	write("feedback/ticket.zip", 4096, old)
+	write("cli/image-cache/s1/img.png", 4096, old)
+	write("cli/pdf-cache/s1/doc.txt", 4096, old)
+	write("editor-icon/icon.png", 4096, old)
+	write("cache/misc.bin", 4096, old)
+	write("v2/coding-plan-cache.json", 512, old)
+	write("v2/bots-model-cache.json", 512, old)
+
+	// Optional parts under ~/.zcode.
+	write("cli/agents/sess_old/a1/transcript.jsonl", 8192, old)
+	write("cli/agents/sess_old/a1/metadata.json", 512, old)
+	write("cli/agents/sess_recent/a2/transcript.jsonl", 8192, old)
+	write("cli/agents/sess_recent/a2/metadata.json", 512, recent)
+	write("cli/agents/custom.md", 256, old)
+	write("cli/exec/cmd-1.log", 4096, old)
+	write("tmp/paste.txt", 4096, old)
+	write("backup/old-copy/data.bin", 4096, old)
+	write("v2/backup/snap.json", 4096, old)
+	write("v2/migrations/001.sql", 4096, old)
+	write("cli/db/backup/db.sqlite", 4096, old)
+	write("cli/db/backups/db.sqlite", 4096, old)
+	write("cli/db/db.sqlite.bak", 4096, old)
+	write("v2/tasks-index.sqlite.bak", 4096, old)
+	write("v2/foo.backup.json", 512, old)
+	write("v2/setting.json.corrupt-1", 256, old)
+	write("v2/config.json.pre-v2", 256, old)
+	write("cli/config.json.bak-1", 256, old)
+
+	// Protected parts under ~/.zcode.
+	write("cli/db/db.sqlite", 8192, old)
+	write("cli/db/db.sqlite-wal", 4096, old)
+	write("cli/db/db.sqlite-shm", 4096, old)
+	write("v2/tasks-index.sqlite", 8192, old)
+	write("v2/tasks-index.sqlite-wal", 4096, old)
+	write("v2/tasks-index.sqlite-shm", 4096, old)
+	write("v2/sessions/h1/t1.json", 1024, old)
+	write("v2/session-bindings/b1.json", 512, old)
+	write("v2/checkpoints/cp1.json", 512, old)
+	write("cli/artifacts/s1/patch.json", 4096, old)
+	write("git-checkpoint-index/idx.json", 512, old)
+	write("v2/credentials.json", 256, old)
+	write("v2/setting.json", 256, old)
+	write("v2/provider_config.json", 256, old)
+	write("cli/config.json", 256, old)
+	write("AGENTS.md", 256, old)
+	write("cli/memories/projects/p1.md", 512, old)
+	write("skills/mine/SKILL.md", 512, old)
+	write("cli/plugins/cache/p/index.js", 4096, old)
+	write("cli/workflows/wf1.json", 512, old)
+	write("workspace/default/notes.txt", 1024, old)
+	write("preinstalled-tools/rg", 4096, old)
+	write("v2/certs/ca.pem", 512, old)
+	write("security/trust.json", 256, old)
+	write("worktrees/w1/README.md", 512, old)
+
+	// Unknown entries under ~/.zcode.
+	write("agent/legacy.json", 4096, old)
+	write("cli/unknown-note.txt", 1024, old)
+
+	// Desktop Electron root.
+	desktop := "Library/Application Support/ZCode"
+	writeAt(desktop, "session/Cache/data_0", 4096, old)
+	writeAt(desktop, "session/Code Cache/js/idx", 4096, old)
+	writeAt(desktop, "session/GPUCache/data_0", 4096, old)
+	writeAt(desktop, "session/DawnGraphiteCache/data_0", 4096, old)
+	writeAt(desktop, "session/DawnWebGPUCache/data_0", 4096, old)
+	writeAt(desktop, "session/Partitions/zcode-embedded-browser/Cache/data_0", 4096, old)
+	writeAt(desktop, "session/Partitions/zcode-embedded-browser/Code Cache/js/idx", 4096, old)
+	writeAt(desktop, "session/Partitions/zcode-embedded-browser/GPUCache/data_0", 4096, old)
+	writeAt(desktop, "session/Partitions/zcode-embedded-browser/Service Worker/CacheStorage/sw", 4096, old)
+	writeAt(desktop, "session/Partitions/zcode-embedded-browser/Cookies", 1024, old)
+	writeAt(desktop, "session/Local Storage/leveldb/000003.log", 1024, old)
+	writeAt(desktop, "session/IndexedDB/db/000003.log", 1024, old)
+	writeAt(desktop, "session/WebStorage/data", 1024, old)
+	writeAt(desktop, "embedded-browser-site-permissions.json", 256, old)
+	writeAt(desktop, "Preferences", 512, old)
+
+	return home
+}
+
+func TestScanAIToolZCode(t *testing.T) {
+	home := zcodeFixture(t)
+	ctx := context.Background()
+	res, err := (Cleaner{}).ScanAITool(ctx, "zcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zcode := res.Tools[0]
+	root := filepath.Join(home, ".zcode")
+	desktop := filepath.Join(home, "Library/Application Support/ZCode")
+	if !zcode.Installed || zcode.Running || zcode.Name != "ZCode" || zcode.Path != root || zcode.Size == 0 {
+		t.Fatalf("zcode = %+v", zcode)
+	}
+
+	// Old releases keep current and count only 0.8.0; zcode.lite counts 0.9.0.
+	rel := aiPart_(t, zcode, "zcode.oldReleases")
+	if rel.Keep != "0.9.0" || !rel.RunSafe || len(rel.Groups) != 1 || rel.Groups[0].Key != "0.8.0" {
+		t.Fatalf("oldReleases = %+v", rel)
+	}
+	lite := aiPart_(t, zcode, "zcode.lite")
+	currentSize, _, _ := measureAI(ctx, filepath.Join(root, "lite/releases/0.9.0"), nil)
+	if lite.Level != aiProtected || lite.Size != currentSize || lite.Files != 1 {
+		t.Fatalf("lite = %+v, want %d bytes in 1 file", lite, currentSize)
+	}
+
+	// Subagent transcripts are optional + run-safe, matching both transcript files.
+	sub := aiPart_(t, zcode, "zcode.subagentTranscripts")
+	if sub.Level != aiOptional || !sub.RunSafe || sub.Files != 2 || sub.Size != 8192*2 {
+		t.Fatalf("subagentTranscripts = %+v", sub)
+	}
+
+	// Desktop embedded-browser data excludes the 4 cache dirs and counts only Cookies.
+	webData := aiPart_(t, zcode, "zcode.desktop.webData")
+	if webData.Level != aiProtected || webData.Files != 1 || webData.Size != 1024 {
+		t.Fatalf("desktop.webData = %+v", webData)
+	}
+
+	// Unknown parts cover uncovered entries in ~/.zcode and desktop root without double counting.
+	for _, want := range []struct {
+		id, path string
+		files    int64
+	}{
+		{"unknown:cli", filepath.Join(root, "cli"), 4},
+		{"unknown:agent", filepath.Join(root, "agent"), 1},
+		{"unknown:desktop", desktop, 1},
+	} {
+		p := aiPart_(t, zcode, want.id)
+		if p.Level != aiUnknown || p.Path != want.path || p.Files != want.files {
+			t.Fatalf("%s = %+v, want path=%s files=%d", want.id, p, want.path, want.files)
+		}
+	}
+
+	// Every file in both roots is accounted for in exactly one part.
+	wantRoot, _, _ := measureAI(ctx, root, nil)
+	wantDesktop, _, _ := measureAI(ctx, desktop, nil)
+	var got int64
+	for _, p := range zcode.Parts {
+		got += p.Size
+	}
+	if got != wantRoot+wantDesktop {
+		t.Fatalf("parts add up to %d, folders hold %d (%d + %d)", got, wantRoot+wantDesktop, wantRoot, wantDesktop)
+	}
+}
+
+func TestCleanAIToolsZCode(t *testing.T) {
+	home := zcodeFixture(t)
+	ctx := context.Background()
+	root := filepath.Join(home, ".zcode")
+	desktop := filepath.Join(home, "Library/Application Support/ZCode")
+
+	res, err := (Cleaner{}).CleanAITools(ctx, []AISelection{
+		{Tool: "zcode", Part: "zcode.oldReleases", Groups: []string{"0.8.0"}},
+		{Tool: "zcode", Part: "zcode.subagentTranscripts"},
+		{Tool: "zcode", Part: "zcode.stdioTraffic"},
+		{Tool: "zcode", Part: "zcode.crashArchive"},
+		{Tool: "zcode", Part: "zcode.cuaLogs"},
+		{Tool: "zcode", Part: "zcode.cliDbBackupFiles"},
+		{Tool: "zcode", Part: "zcode.v2BackupFiles"},
+		{Tool: "zcode", Part: "zcode.desktop.cache"},
+		{Tool: "zcode", Part: "zcode.desktop.webCache"},
+		{Tool: "zcode", Part: "zcode.desktop.webWorkers"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Old release moved, current release kept.
+	if r := res.Parts[0]; r.Skipped != "" || r.Moved != 1 || fileExists(filepath.Join(root, "lite/releases/0.8.0")) || !fileExists(filepath.Join(root, "lite/releases/0.9.0/bin/zcode-lite")) {
+		t.Fatalf("oldReleases clean = %+v", r)
+	}
+	// Subagent transcripts: sess_old cleaned, sess_recent kept due to metadata.json.
+	if r := res.Parts[1]; r.Skipped != "" || r.Moved != 1 || r.Kept != 1 || fileExists(filepath.Join(root, "cli/agents/sess_old/a1/transcript.jsonl")) || !fileExists(filepath.Join(root, "cli/agents/sess_recent/a2/transcript.jsonl")) {
+		t.Fatalf("subagentTranscripts clean = %+v", r)
+	}
+	for i := 2; i < len(res.Parts); i++ {
+		if r := res.Parts[i]; r.Skipped != "" || r.Moved != 1 || len(r.Failed) != 0 {
+			t.Fatalf("part %d (%s) = %+v", i, r.Part, r)
+		}
+	}
+
+	// Protected files, sibling metadata, and embedded browser cookies must stay.
+	for _, kept := range []string{
+		filepath.Join(root, "v2/dev/zcode-stdio-tap.json"),
+		filepath.Join(root, "v2/crash/live/pending/current.dmp"),
+		filepath.Join(root, "computer-use/run/.tokens"),
+		filepath.Join(root, "cli/agents/sess_old/a1/metadata.json"),
+		filepath.Join(root, "cli/agents/custom.md"),
+		filepath.Join(root, "cli/db/db.sqlite"),
+		filepath.Join(root, "cli/db/db.sqlite-wal"),
+		filepath.Join(root, "cli/db/db.sqlite-shm"),
+		filepath.Join(root, "v2/tasks-index.sqlite"),
+		filepath.Join(root, "v2/tasks-index.sqlite-wal"),
+		filepath.Join(root, "v2/tasks-index.sqlite-shm"),
+		filepath.Join(root, "v2/setting.json"),
+		filepath.Join(root, "v2/credentials.json"),
+		filepath.Join(root, "cli/plugins/cache/p/index.js"),
+		filepath.Join(root, "cli/artifacts/s1/patch.json"),
+		filepath.Join(root, "workspace/default/notes.txt"),
+		filepath.Join(root, "worktrees/w1/README.md"),
+		filepath.Join(desktop, "session/Partitions/zcode-embedded-browser/Cookies"),
+	} {
+		if !fileExists(kept) {
+			t.Fatalf("protected/retained path missing after clean: %s", kept)
+		}
+	}
+
+	// Protected, unknown, and escaping selections must be refused.
+	refused, _ := (Cleaner{}).CleanAITools(ctx, []AISelection{
+		{Tool: "zcode", Part: "zcode.cliDb"},
+		{Tool: "zcode", Part: "zcode.credentials"},
+		{Tool: "zcode", Part: "zcode.cliPlugins"},
+		{Tool: "zcode", Part: "zcode.desktop.webData"},
+		{Tool: "zcode", Part: "unknown:agent"},
+		{Tool: "zcode", Part: "zcode.oldReleases", Groups: []string{"../current"}},
+	})
+	wantSkipped := []string{"blocked", "blocked", "blocked", "blocked", "unknown", "blocked"}
+	for i, r := range refused.Parts {
+		if r.Skipped != wantSkipped[i] || r.Moved != 0 {
+			t.Fatalf("refused[%d] = %+v, want skipped=%s", i, r, wantSkipped[i])
+		}
+	}
+}
+
+func TestAITargetsZCodeSubagentRetention(t *testing.T) {
+	for _, tc := range []struct {
+		name, rel      string
+		age            time.Duration
+		transcriptAge  time.Duration
+		unsafe         string
+		wantKept       int64
+		wantTargetSubs int
+	}{
+		{name: "old session cleaned", rel: "a1/metadata.json", age: 40 * 24 * time.Hour, transcriptAge: 40 * 24 * time.Hour, wantTargetSubs: 1},
+		{name: "recent transcript kept", rel: "a1/metadata.json", age: 40 * 24 * time.Hour, transcriptAge: 2 * time.Hour, wantKept: 1},
+		{name: "old transcript recent sibling kept", rel: "a1/metadata.json", age: 2 * time.Hour, transcriptAge: 40 * 24 * time.Hour, wantKept: 1},
+		{name: "old transcript recent other agent in same session kept", rel: "a2/output.txt", age: 2 * time.Hour, transcriptAge: 40 * 24 * time.Hour, wantKept: 1},
+		{name: "exact 24h boundary kept", rel: "a1/metadata.json", age: 24 * time.Hour, transcriptAge: 40 * 24 * time.Hour, wantKept: 1},
+		{name: "just past 24h cleaned", rel: "a1/metadata.json", age: 24*time.Hour + time.Nanosecond, transcriptAge: 40 * 24 * time.Hour, wantTargetSubs: 1},
+		{name: "future mtime kept", rel: "a1/metadata.json", age: -time.Hour, transcriptAge: 40 * 24 * time.Hour, wantKept: 1},
+		{name: "symlink transcript kept", unsafe: "link", transcriptAge: 40 * 24 * time.Hour, wantKept: 1},
+		{name: "directory named transcript kept", unsafe: "dir", transcriptAge: 40 * 24 * time.Hour, wantKept: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			setHome(t, home)
+			now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.Local)
+			savedNow := aiNow
+			aiNow = func() time.Time { return now }
+			t.Cleanup(func() { aiNow = savedNow })
+
+			root := filepath.Join(home, ".zcode")
+			sessDir := filepath.Join(root, "cli", "agents", "sess_1")
+			transcript := filepath.Join(sessDir, "a1", "transcript.jsonl")
+			mustMkdir(t, filepath.Dir(transcript))
+
+			switch tc.unsafe {
+			case "link":
+				target := filepath.Join(home, "outside.jsonl")
+				if err := os.WriteFile(target, []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, transcript); err != nil {
+					t.Fatal(err)
+				}
+			case "dir":
+				mustMkdir(t, transcript)
+			default:
+				if err := os.WriteFile(transcript, []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				modT := now.Add(-tc.transcriptAge)
+				if err := os.Chtimes(transcript, modT, modT); err != nil {
+					t.Fatal(err)
+				}
+				other := filepath.Join(sessDir, tc.rel)
+				mustMkdir(t, filepath.Dir(other))
+				if err := os.WriteFile(other, []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				modO := now.Add(-tc.age)
+				if err := os.Chtimes(other, modO, modO); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			tool, part, ok := findAIPart("zcode", "zcode.subagentTranscripts")
+			if !ok {
+				t.Fatal("missing zcode.subagentTranscripts part")
+			}
+			targets, kept, err := aiTargets(root, tool, part, nil)
+			if err != nil || kept != tc.wantKept || len(targets) != tc.wantTargetSubs {
+				t.Fatalf("targets=%v kept=%d err=%v; want kept=%d targets=%d", targets, kept, err, tc.wantKept, tc.wantTargetSubs)
+			}
+		})
+	}
+}
+
+func TestCleanAIToolsZCodeRunning(t *testing.T) {
+	home := zcodeFixture(t)
+	root := filepath.Join(home, ".zcode")
+	for _, cmd := range []string{
+		"/Applications/ZCode.app/Contents/MacOS/ZCode\n",
+		"/Applications/ZCode Preview.app/Contents/MacOS/ZCode Preview\n",
+		"/usr/local/bin/zcode --resume\n",
+		"zcode-cli\n",
+		"node /Applications/ZCode.app/Contents/Resources/glm/zcode.cjs app-server --stdio\n",
+	} {
+		aiProcesses = func() (string, error) { return cmd, nil }
+		running := aiRunning()
+		if !running["zcode"] || running["claude"] || running["codex"] || running["orca"] {
+			t.Fatalf("cmd %q running = %v", cmd, running)
+		}
+	}
+	aiProcesses = func() (string, error) {
+		return "/Applications/ZCode.app/Contents/MacOS/ZCode\n", nil
+	}
+	res, err := (Cleaner{}).CleanAITools(context.Background(), []AISelection{
+		{Tool: "zcode", Part: "zcode.v2Logs"},
+		{Tool: "zcode", Part: "zcode.backups"},
+		{Tool: "zcode", Part: "zcode.desktop.cache"},
+		{Tool: "zcode", Part: "zcode.oldReleases", Groups: []string{"0.8.0"}},
+		{Tool: "zcode", Part: "zcode.subagentTranscripts"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if res.Parts[i].Skipped != "running" || res.Parts[i].Moved != 0 {
+			t.Fatalf("non-runsafe part %d = %+v", i, res.Parts[i])
+		}
+	}
+	if r := res.Parts[3]; r.Skipped != "" || r.Moved != 1 || fileExists(filepath.Join(root, "lite/releases/0.8.0")) {
+		t.Fatalf("oldReleases while running = %+v", r)
+	}
+	if r := res.Parts[4]; r.Skipped != "" || r.Moved != 1 || r.Kept != 1 || !fileExists(filepath.Join(root, "cli/agents/sess_recent/a2/transcript.jsonl")) {
+		t.Fatalf("subagentTranscripts while running = %+v", r)
+	}
+}
+
 func TestMeasureAICountsHardLinksOnce(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "a", "traex")
@@ -1254,5 +1682,214 @@ func TestCleanAIToolsWorktreeInUse(t *testing.T) {
 	}
 	if r := res.Parts[0]; r.Moved != 1 || r.Kept != 1 || r.Skipped != "" || len(r.Failed) != 0 || r.Freed == 0 || res.Freed != r.Freed || !exists(busy) || exists(idle) || !trashed(home, "agent-b") {
 		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestScanAndCleanOpenCode(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	// Outside XDG overrides must be ignored; unset overrides fallback cleanly inside home.
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("OPENCODE_CONFIG_DIR", "")
+	savedPs, savedNow := aiProcesses, aiNow
+	aiProcesses = func() (string, error) { return "/bin/zsh\n", nil }
+	now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.Local)
+	aiNow = func() time.Time { return now }
+	t.Cleanup(func() { aiProcesses, aiNow = savedPs, savedNow })
+
+	old := now.Add(-10 * 24 * time.Hour)
+	write := func(rel string, size int) string {
+		t.Helper()
+		p := filepath.Join(home, rel)
+		mustMkdir(t, filepath.Dir(p))
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(p, old, old)
+		return p
+	}
+	dataRoot := filepath.Join(home, ".local/share/opencode")
+	cacheRoot := filepath.Join(home, ".cache/opencode")
+	stateRoot := filepath.Join(home, ".local/state/opencode")
+	configRoot := filepath.Join(home, ".config/opencode")
+
+	write(".local/share/opencode/log/opencode.log", 2048)
+	write(".local/share/opencode/tool-output/tool_1", 4096)
+	write(".local/share/opencode/snapshot/s1.bin", 8192)
+	write(".local/share/opencode/opencode.db", 16384)
+	write(".local/share/opencode/auth.json", 512)
+	write(".local/share/opencode/mcp-auth.json", 256)
+	write(".local/share/opencode/custom-extra.txt", 1024)
+	write(".cache/opencode/models.json", 4096)
+	write(".cache/opencode/browser-exports/exp1.json", 2048)
+	write(".cache/opencode/node_modules/pkg/index.js", 8192)
+	write(".cache/opencode/bin/lsp", 4096)
+	write(".local/state/opencode/prompt-history.jsonl", 2048)
+	write(".local/state/opencode/kv.json", 256)
+	write(".config/opencode/opencode.jsonc", 512)
+	write(".config/opencode/skills/my-skill/SKILL.md", 1024)
+
+	ctx := context.Background()
+	res, err := (Cleaner{}).ScanAITool(ctx, "opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oc := res.Tools[0]
+	if !oc.Installed || oc.Name != "OpenCode" || oc.Path != dataRoot {
+		t.Fatalf("opencode = %+v", oc)
+	}
+	if p := aiPart_(t, oc, "opencode.logs"); p.Level != aiSafe || !p.RunSafe {
+		t.Fatalf("logs = %+v", p)
+	}
+	if p := aiPart_(t, oc, "opencode.snapshots"); p.Level != aiOptional {
+		t.Fatalf("snapshots = %+v", p)
+	}
+	if p := aiPart_(t, oc, "opencode.database"); p.Level != aiProtected {
+		t.Fatalf("database = %+v", p)
+	}
+	if p := aiPart_(t, oc, "unknown:custom-extra.txt"); p.Level != aiUnknown || p.Files != 1 {
+		t.Fatalf("unknown = %+v", p)
+	}
+
+	// Verify zero double counting across all 4 roots.
+	var want, got int64
+	for _, r := range []string{dataRoot, cacheRoot, stateRoot, configRoot} {
+		s, _, _ := measureAI(ctx, r, nil)
+		want += s
+	}
+	for _, p := range oc.Parts {
+		got += p.Size
+	}
+	if got != want {
+		t.Fatalf("opencode parts sum = %d, roots hold %d", got, want)
+	}
+
+	// Clean safe and optional parts; protected and unknown stay intact.
+	cleanRes, err := (Cleaner{}).CleanAITools(ctx, []AISelection{
+		{Tool: "opencode", Part: "opencode.logs"},
+		{Tool: "opencode", Part: "opencode.toolOutput"},
+		{Tool: "opencode", Part: "opencode.modelsCache"},
+		{Tool: "opencode", Part: "opencode.promptHistory"},
+		{Tool: "opencode", Part: "opencode.database"},
+		{Tool: "opencode", Part: "opencode.config"},
+		{Tool: "opencode", Part: "unknown:custom-extra.txt"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4; i++ {
+		if r := cleanRes.Parts[i]; r.Skipped != "" || r.Moved == 0 {
+			t.Fatalf("clean[%d] = %+v", i, r)
+		}
+	}
+	if cleanRes.Parts[4].Skipped != "blocked" || cleanRes.Parts[5].Skipped != "blocked" || cleanRes.Parts[6].Skipped != "unknown" {
+		t.Fatalf("protected/unknown results = %+v", cleanRes.Parts[4:])
+	}
+	if fileExists(filepath.Join(dataRoot, "tool-output/tool_1")) || !fileExists(filepath.Join(dataRoot, "opencode.db")) || !fileExists(filepath.Join(configRoot, "opencode.jsonc")) {
+		t.Fatal("opencode clean violated protection guarantees")
+	}
+}
+
+func TestScanAndCleanAgy(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	savedPs, savedNow := aiProcesses, aiNow
+	aiProcesses = func() (string, error) { return "/bin/zsh\n", nil }
+	now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.Local)
+	aiNow = func() time.Time { return now }
+	t.Cleanup(func() { aiProcesses, aiNow = savedPs, savedNow })
+
+	old := now.Add(-45 * 24 * time.Hour) // 2026-09
+	recent := now.Add(-2 * time.Hour)    // 2026-10
+	sameMonthOld := now.Add(-10 * 24 * time.Hour)
+	write := func(rel string, size int, mod time.Time) string {
+		t.Helper()
+		p := filepath.Join(home, rel)
+		mustMkdir(t, filepath.Dir(p))
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chtimes(p, mod, mod)
+		return p
+	}
+	root := filepath.Join(home, ".gemini/antigravity-cli")
+	write(".gemini/antigravity-cli/brain/conv-sept/.system_generated/logs/transcript.jsonl", 8192, old)
+	write(".gemini/antigravity-cli/brain/conv-oct-old/task.md", 4096, sameMonthOld)
+	write(".gemini/antigravity-cli/brain/conv-oct-live/task.md", 4096, recent)
+	write(".gemini/antigravity-cli/logs/agy.log", 2048, old)
+	write(".gemini/antigravity-cli/cache/meta.json", 1024, old)
+	write(".gemini/antigravity-cli/mcp/server.json", 2048, old)
+	write(".gemini/antigravity-cli/settings.json", 512, old)
+	write(".gemini/antigravity-cli/conversation_summaries.db", 4096, old)
+	write(".gemini/antigravity-cli/skills/custom/SKILL.md", 1024, old)
+	write(".gemini/antigravity-cli/extra/note.txt", 512, old)
+
+	ctx := context.Background()
+	res, err := (Cleaner{}).ScanAITool(ctx, "agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agy := res.Tools[0]
+	if !agy.Installed || agy.Name != "Antigravity CLI" || agy.Path != root {
+		t.Fatalf("agy = %+v", agy)
+	}
+	convs := aiPart_(t, agy, "agy.conversations")
+	if convs.Level != aiSensitive || !convs.RunSafe || len(convs.Groups) != 2 {
+		t.Fatalf("convs = %+v", convs)
+	}
+	if convs.Groups[0].Key != "2026/10" || convs.Groups[0].Count != 2 || convs.Groups[0].Recent != 1 {
+		t.Fatalf("2026/10 group = %+v", convs.Groups[0])
+	}
+	if convs.Groups[1].Key != "2026/09" || convs.Groups[1].Count != 1 || convs.Groups[1].Recent != 0 {
+		t.Fatalf("2026/09 group = %+v", convs.Groups[1])
+	}
+	wantRoot, _, _ := measureAI(ctx, root, nil)
+	var got int64
+	for _, p := range agy.Parts {
+		got += p.Size
+	}
+	if got != wantRoot {
+		t.Fatalf("agy parts sum = %d, root holds %d", got, wantRoot)
+	}
+
+	// Running agy skips cache/mcpCache, but still cleans RunSafe logs and old conversations (keeping live one!).
+	aiProcesses = func() (string, error) { return "/usr/local/bin/agy --headless\n", nil }
+	cleanRes, err := (Cleaner{}).CleanAITools(ctx, []AISelection{
+		{Tool: "agy", Part: "agy.cache"},
+		{Tool: "agy", Part: "agy.logs"},
+		{Tool: "agy", Part: "agy.conversations", Groups: []string{"2026/10", "2026/09"}},
+		{Tool: "agy", Part: "agy.conversations", Groups: []string{"../escape"}},
+		{Tool: "agy", Part: "agy.summaries"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanRes.Parts[0].Skipped != "running" || cleanRes.Parts[1].Skipped != "" || cleanRes.Parts[1].Moved != 1 {
+		t.Fatalf("running behavior = %+v", cleanRes.Parts[:2])
+	}
+	if r := cleanRes.Parts[2]; r.Skipped != "" || r.Moved != 2 || r.Kept != 1 {
+		t.Fatalf("conversations clean = %+v", r)
+	}
+	if cleanRes.Parts[3].Skipped != "blocked" || cleanRes.Parts[4].Skipped != "running" {
+		t.Fatalf("blocked/running selections = %+v", cleanRes.Parts[3:])
+	}
+	aiProcesses = func() (string, error) { return "/bin/zsh\n", nil }
+	blockedRes, err := (Cleaner{}).CleanAITools(ctx, []AISelection{
+		{Tool: "agy", Part: "agy.summaries"},
+		{Tool: "agy", Part: "agy.settings"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blockedRes.Parts[0].Skipped != "blocked" || blockedRes.Parts[1].Skipped != "blocked" {
+		t.Fatalf("protected selections = %+v", blockedRes.Parts)
+	}
+	if fileExists(filepath.Join(root, "brain/conv-sept")) || fileExists(filepath.Join(root, "brain/conv-oct-old")) {
+		t.Fatal("old agy conversations should have moved to Trash")
+	}
+	if !fileExists(filepath.Join(root, "brain/conv-oct-live/task.md")) || !fileExists(filepath.Join(root, "settings.json")) {
+		t.Fatal("recent agy conversation or settings.json should stay intact")
 	}
 }

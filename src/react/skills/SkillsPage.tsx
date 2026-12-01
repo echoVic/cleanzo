@@ -27,6 +27,7 @@ type T = ReturnType<typeof useT>;
 const TOOL_NAMES: Record<string, string> = {
   agents: "~/.agents", claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI",
   opencode: "OpenCode", grok: "Grok", hermes: "Hermes", pi: "Pi",
+  zcode: "ZCode", agy: "Antigravity CLI", trae: "TRAE", "trae-cn": "TRAE CN",
 };
 const toolName = (id: string) => TOOL_NAMES[id] ?? id;
 

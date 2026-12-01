@@ -170,7 +170,7 @@ func mcpChangedFields(client mcpClient, servers map[string]any, change MCPChange
 	case "remove":
 		return fields, nil
 	case "toggle":
-		if !client.codex() && !client.opencode() {
+		if !client.codex() && !client.opencode() && !client.zcode() {
 			return nil, errors.New("unsupported-change")
 		}
 		fields["enabled"] = change.Enabled
@@ -219,7 +219,7 @@ func mcpChangedFields(client mcpClient, servers map[string]any, change MCPChange
 		} else {
 			if endpoint != "" {
 				fields["command"] = endpoint
-				if change.Action == "add" && client.ID == "claude" {
+				if change.Action == "add" && (client.ID == "claude" || client.zcode()) {
 					fields["type"] = "stdio"
 				}
 			}
@@ -243,7 +243,7 @@ func mcpChangedFields(client mcpClient, servers map[string]any, change MCPChange
 			fields[field] = endpoint
 			if change.Action == "add" {
 				switch client.ID {
-				case "claude":
+				case "claude", "zcode":
 					fields["type"] = "http"
 				}
 				if client.opencode() {
@@ -304,7 +304,9 @@ func restoreMCPEntries(client mcpClient, raw, backup []byte) ([]byte, error) {
 		if value.Find(path) == nil {
 			patchOperations = append(patchOperations, map[string]any{"op": "add", "path": path, "value": map[string]any{}})
 		}
-		path += "/servers"
+		path += "/servers" // slash-ok: JSON Pointer segment
+	} else if client.zcode() && zcodeJSONNested(value) {
+		path = "/mcp/servers" // slash-ok: JSON Pointer path
 	}
 	patchOperations = append(patchOperations, map[string]any{"op": "add", "path": path, "value": entries})
 	patch, err := json.Marshal(patchOperations)
@@ -316,6 +318,10 @@ func restoreMCPEntries(client mcpClient, raw, backup []byte) ([]byte, error) {
 	}
 	value.Format()
 	return value.Pack(), nil
+}
+
+func zcodeJSONNested(value hujson.Value) bool {
+	return value.Find("/mcp/servers") != nil // slash-ok: JSON Pointer path
 }
 
 func openCodeJSONV2(value hujson.Value, base string) bool {
@@ -361,11 +367,14 @@ func mutateMCPJSON(client mcpClient, raw []byte, change MCPChange) ([]byte, erro
 	rootPath := "/" + pointerMCP(client.Field) // slash-ok: a JSON Pointer, not a path
 	basePath := rootPath
 	if client.opencode() && openCodeJSONV2(value, basePath) {
-		rootPath += "/servers"
+		rootPath += "/servers" // slash-ok: JSON Pointer segment
 		if change.Action == "toggle" {
 			delete(fields, "enabled")
 			fields["disabled"] = !change.Enabled
 		}
+	} else if client.zcode() && zcodeJSONNested(value) {
+		basePath = "/mcp"         // slash-ok: JSON Pointer path
+		rootPath = "/mcp/servers" // slash-ok: JSON Pointer path
 	}
 	entryPath := rootPath + "/" + pointerMCP(change.Name) // slash-ok: a JSON Pointer, not a path
 	type patchOperation struct {

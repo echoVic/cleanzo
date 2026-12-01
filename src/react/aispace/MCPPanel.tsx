@@ -17,6 +17,7 @@ export const mcpApi = {
 const clients: Record<string, string> = {
   claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", opencode: "OpenCode",
   "opencode-json": "OpenCode (.json)", "opencode-jsonc": "OpenCode (.jsonc)",
+  agy: "Antigravity CLI", zcode: "ZCode",
 };
 const clientName = (id: string) => clients[id] ?? id;
 const fieldClass = "w-full rounded-md border border-border bg-card px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary";

@@ -32,3 +32,46 @@ func TestClaudeRunningUnsupportedOffMacOS(t *testing.T) {
 		t.Errorf("summary = %+v (nil rows: %v), want zero counts and an empty, non-nil Rows", summary, summary.Rows == nil)
 	}
 }
+
+func TestClaudeIsMCPArgs(t *testing.T) {
+	pos := [][]string{
+		{"npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"},
+		{"node", "/Users/a/tools/context7-mcp.js"},
+		{"python3", "-m", "fastmcp"},
+		{"uvx", "mcp-server-fetch"},
+		{"cleanzo", "mcp"},
+		{"ENV_A=1", "lark-cli", "mcp"},
+		{"/usr/local/bin/figma_mcp.py"},
+	}
+	for _, args := range pos {
+		if !claudeIsMCPArgs(args) {
+			t.Errorf("expected MCP=true for %v", args)
+		}
+	}
+
+	neg := [][]string{
+		nil,
+		{"node", "server.js"},
+		{"npm", "run", "dev"},
+		{"python3", "-c", "print('mcp')"},
+		{"git", "status"},
+		{"claude", "--model", "sonnet"},
+	}
+	for _, args := range neg {
+		if claudeIsMCPArgs(args) {
+			t.Errorf("expected MCP=false for %v", args)
+		}
+	}
+
+	rowLead := claudeRow{Lead: claudeProc{Args: []string{"npx", "-y", "@modelcontextprotocol/server-memory"}}}
+	if !claudeRowIsMCP(rowLead) {
+		t.Error("expected claudeRowIsMCP true for lead MCP proc")
+	}
+	rowFolded := claudeRow{
+		Lead:   claudeProc{Args: []string{"sh", "-c", "wrapper"}},
+		Folded: []claudeProc{{Args: []string{"cleanzo", "mcp"}}},
+	}
+	if !claudeRowIsMCP(rowFolded) {
+		t.Error("expected claudeRowIsMCP true for folded MCP proc")
+	}
+}

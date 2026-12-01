@@ -1248,3 +1248,55 @@ func TestWorktreeInterruptedRemovalWithItsNameTaken(t *testing.T) {
 		t.Fatalf("folder away %v, the folder with its name holds %v (%v)", exists(wt+worktreeTemp), entries, err)
 	}
 }
+
+func TestWorktreeDiscoveryAndCleanZCodeOpenCode(t *testing.T) {
+	home := aiFixture(t)
+	git, repo := wtRepoIn(t, home)
+	stubWorktreeUse(t, nil, nil)
+	stubUsage(t, &usageGuard{running: map[string]bool{}})
+
+	zwt := filepath.Join(home, ".zcode", "worktrees", "z-wt1")
+	owt := filepath.Join(home, ".local", "share", "opencode", "worktree", "proj1", "oc-wt1")
+	gitIn(t, git, repo, "worktree", "add", "-q", "-b", "zcode-1", zwt, "main")
+	gitIn(t, git, repo, "worktree", "add", "-q", "-b", "opencode-1", owt, "main")
+	// Dirty worktree should be detected as dirty.
+	zDirty := filepath.Join(home, ".zcode", "worktrees", "z-dirty")
+	gitIn(t, git, repo, "worktree", "add", "-q", "-b", "zcode-dirty", zDirty, "main")
+	writeText(t, filepath.Join(zDirty, "untracked.txt"), "dirty\n")
+
+	ctx := context.Background()
+	zRes, err := (Cleaner{}).ScanAITool(ctx, "zcode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	zPart := aiPart_(t, zRes.Tools[0], "zcode.worktrees")
+	if !zPart.Worktrees || zPart.Level != aiSensitive || len(zPart.Groups) != 2 {
+		t.Fatalf("zcode.worktrees = %+v", zPart)
+	}
+
+	oRes, err := (Cleaner{}).ScanAITool(ctx, "opencode")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oPart := aiPart_(t, oRes.Tools[0], "opencode.worktrees")
+	if !oPart.Worktrees || oPart.Level != aiSensitive || len(oPart.Groups) != 1 || oPart.Groups[0].Key != owt || oPart.Groups[0].Branch != "opencode-1" {
+		t.Fatalf("opencode.worktrees = %+v", oPart)
+	}
+
+	// Clean one ZCode worktree and one OpenCode worktree.
+	res, err := (Cleaner{}).CleanAITools(ctx, []AISelection{
+		{Tool: "zcode", Part: "zcode.worktrees", Groups: []string{zwt}, Seen: []string{wtClean}},
+		{Tool: "opencode", Part: "opencode.worktrees", Groups: []string{owt}, Seen: []string{wtClean}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range res.Parts {
+		if r.Moved != 1 || len(r.Failed) != 0 {
+			t.Fatalf("clean result = %+v", r)
+		}
+	}
+	if exists(zwt) || exists(owt) || !exists(zDirty) {
+		t.Fatalf("after clean: zwt=%v owt=%v zDirty=%v", exists(zwt), exists(owt), exists(zDirty))
+	}
+}

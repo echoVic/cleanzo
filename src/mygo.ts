@@ -335,6 +335,7 @@ export interface ClaudeProc {
   ports: number[];
   /** footprint, folded processes included */
   memory: number;
+  mcp?: boolean;
   /** the processes folded into this row */
   folded: ClaudeTarget[];
 }

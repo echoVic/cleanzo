@@ -47,6 +47,7 @@ var skillDistributionSharedRoots = map[string][]string{
 	"opencode": {"agents", "claude"},
 	"grok":     {"agents"},
 	"pi":       {"agents"},
+	"agy":      {"agents", "gemini"},
 }
 
 // ListSkillDistribution inspects one exact folder name across the supported user directories.

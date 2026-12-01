@@ -77,6 +77,10 @@ var skillRoots = []skillRoot{
 	{Tool: "grok", Name: "Grok", Rel: ".grok/skills"},
 	{Tool: "hermes", Name: "Hermes", Rel: ".hermes/skills"},
 	{Tool: "pi", Name: "Pi", Rel: ".pi/agent/skills"},
+	{Tool: "zcode", Name: "ZCode", Rel: ".zcode/skills"},
+	{Tool: "agy", Name: "Antigravity CLI", Rel: ".gemini/antigravity-cli/skills"},
+	{Tool: "trae", Name: "TRAE", Rel: ".trae/skills"},
+	{Tool: "trae-cn", Name: "TRAE CN", Rel: ".trae-cn/skills"},
 }
 
 // skillReaders maps a skills folder to the usage sources that would see a

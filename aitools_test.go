@@ -204,3 +204,30 @@ func TestAIWorktreesOnlyOnMacOS(t *testing.T) {
 		t.Fatalf("result = %+v", r)
 	}
 }
+
+func TestZCodeRoots(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	i := slices.IndexFunc(aiTools, func(tool aiTool) bool { return tool.ID == "zcode" })
+	if i < 0 {
+		t.Fatal("zcode is not in aiTools")
+	}
+	if aiTools[i].Home != ".zcode" || aiTools[i].Name != "ZCode" {
+		t.Fatalf("zcode = %+v", aiTools[i])
+	}
+	parent := filepath.Join(home, "Library", "Application Support")
+	if runtime.GOOS == "windows" {
+		parent = filepath.Join(home, "AppData", "Roaming")
+		t.Setenv("APPDATA", parent)
+	}
+	want := []string{filepath.Join(parent, "ZCode"), filepath.Join(parent, "ZCode Preview")}
+	if got := zcodeDesktopData(); !slices.Equal(got, want) {
+		t.Fatalf("zcodeDesktopData() = %v, want %v", got, want)
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("APPDATA", "")
+		if got := zcodeDesktopData(); len(got) != 0 {
+			t.Fatalf("zcodeDesktopData() with empty APPDATA = %v", got)
+		}
+	}
+}

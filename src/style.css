@@ -2219,6 +2219,7 @@ button.cz-run-main { cursor: pointer; }
 .cz-run-chev { width: 10px; flex: none; color: var(--muted); font-size: 11px; }
 .cz-run-state, .cz-run-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .cz-run-state.busy { color: var(--accent-strong); }
+.cz-run-tag { flex: 0 0 auto; font-size: 11px; line-height: 1; padding: 2px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); font-weight: 500; }
 .cz-run-sub { padding-bottom: 4px; }
 .cz-run-sub > .cz-run-row { height: 40px; padding-left: 40px; }
 .cz-run-cmd { font-weight: 400; }

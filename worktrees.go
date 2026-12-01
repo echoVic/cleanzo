@@ -126,8 +126,8 @@ var worktreeRefLine = regexp.MustCompile(`(?m)^(?:[0-9a-f]{40}|[0-9a-f]{64}) [a-
 // operation is half done.
 var worktreeOperations = []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"}
 
-// findWorktrees lists the worktrees the agents of kind ("claude" or "codex",
-// as in aiTool.Worktrees) made, each with its state.
+// findWorktrees lists the worktrees the agents of kind ("claude", "codex",
+// "zcode", or "opencode", as in aiTool.Worktrees) made, each with its state.
 func findWorktrees(ctx context.Context, kind string) []agentWorktree {
 	if runtime.GOOS != "darwin" {
 		return nil
@@ -171,6 +171,34 @@ func worktreePaths(ctx context.Context, kind string, sessions []string) []string
 	}
 	var paths []string
 	dirs, folders := map[string]bool{}, map[string]bool{}
+	emit := func(p string) {
+		if key := strings.ToLower(resolvePath(p)); !folders[key] && worktreeListable(p) {
+			folders[key] = true
+			paths = append(paths, homeSpelled(p))
+		}
+	}
+	if kind == "zcode" || kind == "opencode" {
+		root := filepath.Join(homeDir(), ".zcode", "worktrees")
+		if kind == "opencode" {
+			root = filepath.Join(homeDir(), ".local", "share", "opencode", "worktree")
+		}
+		if worktreeListable(root) {
+			for _, p := range worktreeFolders(root) {
+				if _, ok := worktreeGitdir(p); ok {
+					emit(p)
+					continue
+				}
+				if worktreeListable(p) {
+					for _, child := range worktreeFolders(p) {
+						if _, ok := worktreeGitdir(child); ok {
+							emit(child)
+						}
+					}
+				}
+			}
+		}
+		return paths
+	}
 	for _, dir := range worktreeDirs(ctx, kind, sessions) {
 		key := strings.ToLower(resolvePath(dir))
 		if dirs[key] || !worktreeListable(dir) {
@@ -178,10 +206,7 @@ func worktreePaths(ctx context.Context, kind string, sessions []string) []string
 		}
 		dirs[key] = true
 		for _, p := range worktreeFolders(dir) {
-			if key := strings.ToLower(resolvePath(p)); !folders[key] && worktreeListable(p) {
-				folders[key] = true
-				paths = append(paths, homeSpelled(p))
-			}
+			emit(p)
 		}
 	}
 	return paths

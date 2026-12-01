@@ -105,7 +105,10 @@ function switchView(v: View, tool?: string) {
   else showReactStatus(false);
   if (v === "clean") showReactClean();
   if (v === "aitools" && tool) {
-    const names: Record<string, string> = { claude: "Claude Code", codex: "Codex", trae: "TRAE", orca: "Orca" };
+    const names: Record<string, string> = {
+      claude: "Claude Code", codex: "Codex", trae: "TRAE", orca: "Orca", zcode: "ZCode",
+      opencode: "OpenCode", agy: "Antigravity CLI",
+    };
     showReactAITool(tool, names[tool] ?? tool);
   }
   // 切到别的视图：告诉 AI 工具页它已不在屏幕上，「运行中」停止读取。

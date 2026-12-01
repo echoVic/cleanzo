@@ -196,6 +196,7 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
       <div key={p.pid} className="st-row cz-run-row cz-run-proc" data-pid={p.pid}>
         <div className="cz-run-main">
           <span id={nameId} className="st-name cz-run-cmd" title={p.command}>{p.command}</span>
+          {p.mcp && <span className="cz-run-tag">{t("ai.run.mcp")}</span>}
           <span className="cz-run-meta">{meta}</span>
         </div>
         <span className="st-col num">{human(p.memory)}</span>

@@ -357,9 +357,13 @@ export function AIToolPage({ toolId, toolName, visit, active, request }: AIToolP
           safetyText={t("ai.idle.desc")}
           chips={toolId === "codex"
             ? [t("ai.chip.oldVersions"), t("ai.chip.sessions"), t("ai.chip.cache")]
-            : toolId === "trae" || toolId === "orca"
+            : toolId === "trae" || toolId === "orca" || toolId === "agy"
               ? [t("ai.chip.sessions"), t("ai.chip.cache")]
-              : [t("ai.chip.sessions"), t("ai.chip.snapshots"), t("ai.chip.cache")]}
+              : toolId === "zcode"
+                ? [t("ai.chip.cache"), t("ai.chip.backups"), t("ai.chip.oldVersions")]
+                : toolId === "opencode"
+                  ? [t("ai.chip.cache"), t("ai.chip.snapshots")]
+                  : [t("ai.chip.sessions"), t("ai.chip.snapshots"), t("ai.chip.cache")]}
         />
       )}
       {!onRunning && phase === "scanning" && (

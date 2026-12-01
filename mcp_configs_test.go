@@ -110,3 +110,61 @@ func TestMCPRejectsDuplicateJSONKeys(t *testing.T) {
 		t.Fatal("accepted duplicate server keys")
 	}
 }
+
+func TestMCPZCodeAndAgyClients(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	t.Setenv("OPENCODE_CONFIG", "")
+	t.Setenv("OPENCODE_CONFIG_DIR", filepath.Join(home, ".config", "opencode"))
+
+	agyPath := filepath.Join(home, ".gemini", "antigravity-cli", "mcp_config.json")
+	zcodePath := filepath.Join(home, ".zcode", "cli", "config.json")
+	writeSkillFile(t, agyPath, `{"mcpServers":{"fetch":{"command":"node","args":["fetch.js"]}}}`)
+	writeSkillFile(t, zcodePath, `{"features":{"mcp":true},"mcp":{"servers":{"memory":{"type":"stdio","command":"node","args":["mem.js"],"enabled":true}}}}`)
+
+	configs := (Cleaner{}).ListMCPConfigs(context.Background())
+	byTool := map[string]MCPConfig{}
+	for _, c := range configs {
+		byTool[c.Tool] = c
+	}
+	if got := byTool["agy"]; !got.Exists || len(got.Servers) != 1 || got.Servers[0].Name != "fetch" {
+		t.Fatalf("agy config = %+v", got)
+	}
+	zcodeCfg := byTool["zcode"]
+	if !zcodeCfg.Exists || !zcodeCfg.CanToggle || len(zcodeCfg.Servers) != 1 || !zcodeCfg.Servers[0].Enabled {
+		t.Fatalf("zcode config = %+v", zcodeCfg)
+	}
+
+	// Toggle zcode nested mcp.servers entry while preserving surrounding settings.
+	if err := (Cleaner{}).ApplyMCPChange(context.Background(), MCPChange{
+		Tool: "zcode", Revision: zcodeCfg.Revision, Action: "toggle", Name: "memory", Enabled: false,
+	}); err != nil {
+		t.Fatalf("zcode toggle failed: %v", err)
+	}
+	afterToggle, _ := os.ReadFile(zcodePath)
+	if !bytes.Contains(afterToggle, []byte(`"features"`)) || !bytes.Contains(afterToggle, []byte(`"enabled": false`)) {
+		t.Fatalf("zcode after toggle = %s", afterToggle)
+	}
+
+	// Restore previous zcode backup cleanly.
+	updated := (Cleaner{}).ListMCPConfigs(context.Background())
+	var newRev string
+	for _, c := range updated {
+		if c.Tool == "zcode" {
+			newRev = c.Revision
+			if !c.HasBackup || c.Servers[0].Enabled {
+				t.Fatalf("zcode updated = %+v", c)
+			}
+		}
+	}
+	if err := (Cleaner{}).ApplyMCPChange(context.Background(), MCPChange{
+		Tool: "zcode", Revision: newRev, Action: "restore",
+	}); err != nil {
+		t.Fatalf("zcode restore failed: %v", err)
+	}
+	afterRestore, _ := os.ReadFile(zcodePath)
+	if !bytes.Contains(afterRestore, []byte(`"enabled": true`)) {
+		t.Fatalf("zcode after restore = %s", afterRestore)
+	}
+}

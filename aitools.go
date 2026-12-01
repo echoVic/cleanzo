@@ -241,6 +241,169 @@ var aiTools = []aiTool{
 			{ID: "orca.auth", Path: "auth.json", Level: aiProtected},
 		},
 	},
+	{
+		// ZCode (zai-org/ZCode): Electron desktop app and CLI sharing ~/.zcode,
+		// plus Electron session caches under Application Support / APPDATA.
+		ID:        "zcode",
+		Name:      "ZCode",
+		Home:      ".zcode",
+		Worktrees: "zcode",
+		Process: []string{
+			"/zcode ", "/zcode\n", "zcode-cli", "zcode.cjs", "zcode-lite",
+			"ZCode.app/", "ZCode Preview.app/", "/zcode preview.exe",
+		},
+		Roots: []aiRoot{
+			{Key: "desktop", Dirs: zcodeDesktopData},
+		},
+		Parts: []aiPart{
+			// Safe (~/.zcode)
+			{ID: "zcode.oldReleases", Path: "lite/releases/", Level: aiSafe, Releases: true, RunSafe: true},
+			{ID: "zcode.modelRollout", Path: "cli/rollout/", Level: aiSafe, Entries: true},
+			{ID: "zcode.modelDebug", Path: "cli/debug/", Level: aiSafe, Entries: true},
+			{ID: "zcode.stdioTraffic", Path: "v2/dev/stdio-traffic/", Level: aiSafe},
+			{ID: "zcode.acpProxy", Path: "v2/acp-traffic-proxy/", Level: aiSafe},
+			{ID: "zcode.acpDiagnostics", Path: "v2/acp-stream-diagnostics/", Level: aiSafe},
+			{ID: "zcode.v2Logs", Path: "v2/logs/", Level: aiSafe, Entries: true},
+			{ID: "zcode.cliLogs", Path: "cli/log/", Level: aiSafe, Entries: true},
+			{ID: "zcode.logs", Path: "logs/", Level: aiSafe, Entries: true},
+			{ID: "zcode.v2Perf", Path: "v2/perf/", Level: aiSafe, Entries: true},
+			{ID: "zcode.crashArchive", Path: "v2/crash/archive/", Level: aiSafe, Entries: true},
+			{ID: "zcode.cuaLogs", Path: "computer-use/run/*.log", Glob: true, Level: aiSafe},
+			{ID: "zcode.exportLogs", Path: "export-log/", Level: aiSafe},
+			{ID: "zcode.exportLogStage", Path: "export-log-stage/", Level: aiSafe},
+			{ID: "zcode.feedback", Path: "feedback/", Level: aiSafe},
+			{ID: "zcode.imageCache", Path: "cli/image-cache/", Level: aiSafe},
+			{ID: "zcode.pdfCache", Path: "cli/pdf-cache/", Level: aiSafe},
+			{ID: "zcode.editorIcon", Path: "editor-icon/", Level: aiSafe},
+			{ID: "zcode.cache", Path: "cache/", Level: aiSafe},
+			{ID: "zcode.codingPlanCache", Path: "v2/coding-plan-cache.json", Level: aiSafe},
+			{ID: "zcode.botsModelCache", Path: "v2/bots-model-cache.json", Level: aiSafe},
+			// Optional (~/.zcode)
+			{ID: "zcode.subagentTranscripts", Path: "cli/agents/*/*/transcript.jsonl", Glob: true, Level: aiOptional, RunSafe: true},
+			{ID: "zcode.cliExec", Path: "cli/exec/", Level: aiOptional, Entries: true},
+			{ID: "zcode.tmp", Path: "tmp/", Level: aiOptional, Entries: true},
+			{ID: "zcode.backups", Path: "backup/", Level: aiOptional, Entries: true},
+			{ID: "zcode.v2Backups", Path: "v2/backup/", Level: aiOptional, Entries: true},
+			{ID: "zcode.v2Migrations", Path: "v2/migrations/", Level: aiOptional, Entries: true},
+			{ID: "zcode.cliDbBackups", Path: "cli/db/backup/", Level: aiOptional, Entries: true},
+			{ID: "zcode.cliDbBackupsAlt", Path: "cli/db/backups/", Level: aiOptional, Entries: true},
+			{ID: "zcode.cliDbBackupFiles", Path: "cli/db/db.sqlite.*", Glob: true, Level: aiOptional},
+			{ID: "zcode.v2BackupFiles", Path: "v2/*.bak", Glob: true, Level: aiOptional},
+			{ID: "zcode.v2BackupJson", Path: "v2/*.backup.json", Glob: true, Level: aiOptional},
+			{ID: "zcode.v2CorruptSettings", Path: "v2/setting.json.corrupt-*", Glob: true, Level: aiOptional},
+			{ID: "zcode.v2PreConfig", Path: "v2/config.json.pre-*", Glob: true, Level: aiOptional},
+			{ID: "zcode.cliConfigBackups", Path: "cli/config.json.bak*", Glob: true, Level: aiOptional},
+			// Protected (~/.zcode)
+			{ID: "zcode.cliDb", Path: "cli/db/db.sqlite", Level: aiProtected},
+			{ID: "zcode.cliDbWal", Path: "cli/db/db.sqlite-wal", Level: aiProtected},
+			{ID: "zcode.cliDbShm", Path: "cli/db/db.sqlite-shm", Level: aiProtected},
+			{ID: "zcode.v2Db", Path: "v2/*.sqlite", Glob: true, Level: aiProtected},
+			{ID: "zcode.v2DbWal", Path: "v2/*.sqlite-wal", Glob: true, Level: aiProtected},
+			{ID: "zcode.v2DbShm", Path: "v2/*.sqlite-shm", Level: aiProtected},
+			{ID: "zcode.v2Sessions", Path: "v2/sessions/", Level: aiProtected},
+			{ID: "zcode.v2SessionBindings", Path: "v2/session-bindings/", Level: aiProtected},
+			{ID: "zcode.v2Checkpoints", Path: "v2/checkpoints/", Level: aiProtected},
+			{ID: "zcode.cliArtifacts", Path: "cli/artifacts/", Level: aiProtected},
+			{ID: "zcode.gitCheckpoints", Path: "git-checkpoint-index/", Level: aiProtected},
+			{ID: "zcode.credentials", Path: "v2/credentials.json", Level: aiProtected},
+			{ID: "zcode.settings", Path: "v2/setting.json", Level: aiProtected},
+			{ID: "zcode.providerConfig", Path: "v2/provider_config.json", Level: aiProtected},
+			{ID: "zcode.cliConfig", Path: "cli/config.json", Level: aiProtected},
+			{ID: "zcode.stdioTapConfig", Path: "v2/dev/zcode-stdio-tap.json", Level: aiProtected},
+			{ID: "zcode.crashLive", Path: "v2/crash/live/", Level: aiProtected},
+			{ID: "zcode.cuaTokens", Path: "computer-use/run/.tokens", Level: aiProtected},
+			{ID: "zcode.memory", Path: "AGENTS.md", Level: aiProtected},
+			{ID: "zcode.cliMemories", Path: "cli/memories/", Level: aiProtected},
+			{ID: "zcode.skills", Path: "skills/", Level: aiProtected},
+			{ID: "zcode.cliPlugins", Path: "cli/plugins/", Level: aiProtected},
+			{ID: "zcode.cliWorkflows", Path: "cli/workflows/", Level: aiProtected},
+			{ID: "zcode.workspace", Path: "workspace/", Level: aiProtected},
+			{ID: "zcode.lite", Path: "lite/", Level: aiProtected},
+			{ID: "zcode.preinstalledTools", Path: "preinstalled-tools/", Level: aiProtected},
+			{ID: "zcode.certs", Path: "v2/certs/", Level: aiProtected},
+			{ID: "zcode.security", Path: "security/", Level: aiProtected},
+			{ID: "zcode.worktrees", Path: "worktrees/", Level: aiProtected},
+			// Desktop Electron (Application Support / APPDATA)
+			{ID: "zcode.desktop.cache", Root: "desktop", Path: "session/Cache/", Level: aiSafe},
+			{ID: "zcode.desktop.codeCache", Root: "desktop", Path: "session/Code Cache/", Level: aiSafe},
+			{ID: "zcode.desktop.gpuCache", Root: "desktop", Path: "session/GPUCache/", Level: aiSafe},
+			{ID: "zcode.desktop.dawnGraphite", Root: "desktop", Path: "session/DawnGraphiteCache/", Level: aiSafe},
+			{ID: "zcode.desktop.dawnWebGPU", Root: "desktop", Path: "session/DawnWebGPUCache/", Level: aiSafe},
+			{ID: "zcode.desktop.webCache", Root: "desktop", Path: "session/Partitions/zcode-embedded-browser/Cache/", Level: aiSafe},
+			{ID: "zcode.desktop.webCodeCache", Root: "desktop", Path: "session/Partitions/zcode-embedded-browser/Code Cache/", Level: aiSafe},
+			{ID: "zcode.desktop.webGpuCache", Root: "desktop", Path: "session/Partitions/zcode-embedded-browser/GPUCache/", Level: aiSafe},
+			{ID: "zcode.desktop.webWorkers", Root: "desktop", Path: "session/Partitions/zcode-embedded-browser/Service Worker/CacheStorage/", Level: aiOptional},
+			{ID: "zcode.desktop.webData", Root: "desktop", Path: "session/Partitions/", Level: aiProtected},
+			{ID: "zcode.desktop.localStorage", Root: "desktop", Path: "session/Local Storage/", Level: aiProtected},
+			{ID: "zcode.desktop.indexedDB", Root: "desktop", Path: "session/IndexedDB/", Level: aiProtected},
+			{ID: "zcode.desktop.webStorage", Root: "desktop", Path: "session/WebStorage/", Level: aiProtected},
+			{ID: "zcode.desktop.browserPerms", Root: "desktop", Path: "embedded-browser-site-permissions.json", Level: aiProtected},
+		},
+	},
+	{
+		ID:        "opencode",
+		Name:      "OpenCode",
+		Home:      filepath.Join(".local", "share", "opencode"),
+		Worktrees: "opencode",
+		Process:   []string{"/opencode ", "/opencode\n", "opencode-cli", "OpenCode.app/"}, // slash-ok: process command fragments
+		Roots: []aiRoot{
+			{Key: "cache", Dirs: opencodeCacheDirs},
+			{Key: "state", Dirs: opencodeStateDirs},
+			{Key: "config", Dirs: opencodeConfigDirs},
+		},
+		Parts: []aiPart{
+			// ~/.local/share/opencode (data)
+			{ID: "opencode.logs", Path: "log/", Level: aiSafe, Entries: true, RunSafe: true},
+			{ID: "opencode.toolOutput", Path: "tool-output/", Level: aiSafe, Entries: true, RunSafe: true},
+			{ID: "opencode.snapshots", Path: "snapshot/", Level: aiOptional},
+			{ID: "opencode.database", Path: "opencode*.db*", Glob: true, Level: aiProtected},
+			{ID: "opencode.auth", Path: "auth.json", Level: aiProtected},
+			{ID: "opencode.mcpAuth", Path: "mcp-auth.json", Level: aiProtected},
+			{ID: "opencode.storage", Path: "storage/", Level: aiProtected},
+			{ID: "opencode.repos", Path: "repos/", Level: aiProtected},
+			{ID: "opencode.project", Path: "project/", Level: aiProtected},
+			// ~/.cache/opencode (cache)
+			{ID: "opencode.modelsCache", Root: "cache", Path: "models.json", Level: aiSafe},
+			{ID: "opencode.browserExports", Root: "cache", Path: "browser-exports/", Level: aiSafe, Entries: true},
+			{ID: "opencode.cachePackages", Root: "cache", Path: "node_modules/", Level: aiOptional},
+			{ID: "opencode.bin", Root: "cache", Path: "bin/", Level: aiProtected},
+			{ID: "opencode.cacheMeta", Root: "cache", Path: "package.json", Level: aiProtected},
+			{ID: "opencode.cacheVersion", Root: "cache", Path: "version", Level: aiProtected},
+			// ~/.local/state/opencode (state)
+			{ID: "opencode.promptHistory", Root: "state", Path: "prompt-history.jsonl", Level: aiOptional},
+			{ID: "opencode.state", Root: "state", Path: "kv.json", Level: aiProtected},
+			{ID: "opencode.modelState", Root: "state", Path: "model.json", Level: aiProtected},
+			// ~/.config/opencode (config)
+			{ID: "opencode.config", Root: "config", Path: "opencode.json*", Glob: true, Level: aiProtected},
+			{ID: "opencode.skills", Root: "config", Path: "skills/", Level: aiProtected},
+			{ID: "opencode.agents", Root: "config", Path: "agents/", Level: aiProtected},
+			{ID: "opencode.commands", Root: "config", Path: "commands/", Level: aiProtected},
+			{ID: "opencode.plugins", Root: "config", Path: "plugins/", Level: aiProtected},
+			{ID: "opencode.themes", Root: "config", Path: "themes/", Level: aiProtected},
+		},
+	},
+	{
+		ID: "agy", Name: "Antigravity CLI", Home: filepath.Join(".gemini", "antigravity-cli"),
+		Process: []string{"/agy ", "/agy\n", "antigravity-cli", "/antigravity ", "/antigravity\n"}, // slash-ok: process command fragments
+		Parts: []aiPart{
+			{ID: "agy.conversations", Path: "brain/", Level: aiSensitive, Sessions: "agy-months", RunSafe: true},
+			{ID: "agy.logs", Path: "logs/", Level: aiSafe, Entries: true, RunSafe: true},
+			{ID: "agy.log", Path: "log/", Level: aiSafe, Entries: true, RunSafe: true},
+			{ID: "agy.cache", Path: "cache/", Level: aiSafe, Entries: true},
+			{ID: "agy.mcpCache", Path: "mcp/", Level: aiSafe, Entries: true},
+			{ID: "agy.temp", Path: "tmp/", Level: aiSafe, Entries: true},
+			{ID: "agy.settings", Path: "settings.json", Level: aiProtected},
+			{ID: "agy.adminSettings", Path: "admin_settings.json", Level: aiProtected},
+			{ID: "agy.summaries", Path: "conversation_summaries.db*", Glob: true, Level: aiProtected},
+			{ID: "agy.builtin", Path: "builtin/", Level: aiProtected},
+			{ID: "agy.skills", Path: "skills/", Level: aiProtected},
+			{ID: "agy.rules", Path: "rules/", Level: aiProtected},
+			{ID: "agy.plugins", Path: "plugins/", Level: aiProtected},
+			{ID: "agy.hooks", Path: "hooks/", Level: aiProtected},
+			{ID: "agy.mcpConfig", Path: "mcp_config.json", Level: aiProtected},
+			{ID: "agy.credentials", Path: "*auth*.json", Glob: true, Level: aiProtected},
+		},
+	},
 }
 
 // orcaHome is Orca's folder in the home folder. Only its macOS layout is
@@ -278,6 +441,80 @@ func traeIDENamed(parent string) []string {
 		return nil
 	}
 	return []string{filepath.Join(parent, "Trae CN"), filepath.Join(parent, "Trae")}
+}
+
+// zcodeDesktopData lists where the ZCode desktop app keeps its Electron
+// userData, production before Preview.
+func zcodeDesktopData() []string {
+	parent := filepath.Join(homeDir(), "Library", "Application Support")
+	if runtime.GOOS == "windows" {
+		parent = os.Getenv("APPDATA")
+	}
+	if parent == "" {
+		return nil
+	}
+	return []string{filepath.Join(parent, "ZCode"), filepath.Join(parent, "ZCode Preview")}
+}
+
+// opencodeXDGDir lists OpenCode's XDG directory when inside the user's home
+// folder, followed by the default home-relative location.
+func opencodeXDGDir(envVar, sub string, fallback ...string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(dir string) {
+		dir = filepath.Clean(dir)
+		key := canonical(dir)
+		if dir != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, dir)
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv(envVar)); v != "" && filepath.IsAbs(v) {
+		base := homeDir()
+		if base != "" && within(canonical(v), canonical(base)) {
+			if sub != "" {
+				add(filepath.Join(v, sub))
+			} else {
+				add(v)
+			}
+		}
+	}
+	add(filepath.Join(append([]string{homeDir()}, fallback...)...))
+	return out
+}
+
+func opencodeCacheDirs() []string {
+	out := opencodeXDGDir("XDG_CACHE_HOME", "opencode", ".cache", "opencode")
+	if runtime.GOOS == "windows" {
+		if win := opencodeXDGDir("LOCALAPPDATA", "opencode", ".cache", "opencode"); len(win) > 0 {
+			out = append(out, win[0])
+		}
+	}
+	return out
+}
+
+func opencodeStateDirs() []string {
+	out := opencodeXDGDir("XDG_STATE_HOME", "opencode", ".local", "state", "opencode")
+	if runtime.GOOS == "windows" {
+		if win := opencodeXDGDir("LOCALAPPDATA", "opencode", ".local", "state", "opencode"); len(win) > 0 {
+			out = append(out, win[0])
+		}
+	}
+	return out
+}
+
+func opencodeConfigDirs() []string {
+	out := opencodeXDGDir("OPENCODE_CONFIG_DIR", "", ".config", "opencode")
+	// Also honor XDG_CONFIG_HOME/opencode if OPENCODE_CONFIG_DIR was not set.
+	if strings.TrimSpace(os.Getenv("OPENCODE_CONFIG_DIR")) == "" {
+		out = opencodeXDGDir("XDG_CONFIG_HOME", "opencode", ".config", "opencode")
+	}
+	if runtime.GOOS == "windows" {
+		if win := opencodeXDGDir("APPDATA", "opencode", ".config", "opencode"); len(win) > 0 {
+			out = append(out, win[0])
+		}
+	}
+	return out
 }
 
 // aiRootDir is the folder a tool keeps under key ("" for Home), or "" when
@@ -594,6 +831,8 @@ func scanAIRoot(ctx context.Context, tool aiTool, key, root string, running bool
 			p.Groups = codexMonths(ctx, paths[0])
 		case part.Sessions == "trae-projects":
 			p.Groups = traeProjects(ctx, paths[0])
+		case part.Sessions == "agy-months":
+			p.Groups = agyMonths(ctx, paths[0])
 		case part.Releases:
 			p.Keep, p.Groups = oldReleases(ctx, paths[0])
 			// Only the old ones are on offer.
@@ -611,6 +850,7 @@ func scanAIRoot(ctx context.Context, tool aiTool, key, root string, running bool
 		out.Parts = append(out.Parts, p)
 	}
 	if worktrees != nil {
+		out.Parts = slices.DeleteFunc(out.Parts, func(p AIPart) bool { return p.ID == worktrees.ID })
 		if worktrees.Path != "" {
 			covered = append(covered, worktrees.Path)
 		}
@@ -673,8 +913,11 @@ func aiWorktreePart(ctx context.Context, tool aiTool, running map[string]bool) *
 		return nil
 	}
 	p := AIPart{ID: tool.ID + ".worktrees", Level: aiSensitive, Groups: []AIGroup{}, Worktrees: true, RunSafe: tool.Worktrees == "claude", Running: running[tool.ID]}
-	if tool.Worktrees == "codex" {
+	switch tool.Worktrees {
+	case "codex", "zcode":
 		p.Path = filepath.Join(homeDir(), tool.Home, "worktrees")
+	case "opencode":
+		p.Path = filepath.Join(homeDir(), tool.Home, "worktree")
 	}
 	for _, w := range found {
 		p.Size += w.Size
@@ -875,6 +1118,64 @@ func codexMonths(ctx context.Context, dir string) []AIGroup {
 		}
 		return nil
 	})
+	groups := []AIGroup{}
+	for _, g := range byMonth {
+		groups = append(groups, *g)
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i].Key > groups[j].Key })
+	return groups
+}
+
+// agyConvStats measures one conversation directory under ~/.gemini/antigravity-cli/brain/
+// and computes its yyyy/mm month key and label from its newest modification time.
+func agyConvStats(ctx context.Context, convDir string, dirMod time.Time) (key, label string, size, last int64) {
+	size, _, last = measureAI(ctx, convDir, nil)
+	if size == 0 {
+		return "", "", 0, 0
+	}
+	if last == 0 {
+		last = dirMod.Unix()
+	}
+	ts := time.Unix(last, 0).In(time.Local)
+	return ts.Format("2006/01"), ts.Format("2006-01"), size, last
+}
+
+// agyMonths groups Antigravity CLI conversation directories under brain/ by month.
+func agyMonths(ctx context.Context, dir string) []AIGroup {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return []AIGroup{}
+	}
+	cutoff := aiNow().Add(-aiRecent)
+	byMonth := map[string]*AIGroup{}
+	for _, e := range entries {
+		if ctx.Err() != nil {
+			break
+		}
+		if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+			continue
+		}
+		convDir := filepath.Join(dir, e.Name())
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		key, label, size, last := agyConvStats(ctx, convDir, info.ModTime())
+		if size == 0 {
+			continue
+		}
+		g := byMonth[key]
+		if g == nil {
+			g = &AIGroup{Key: key, Label: label, Path: dir}
+			byMonth[key] = g
+		}
+		g.Size += size
+		g.Count++
+		g.Last = max(g.Last, last)
+		if aiDirRecent(convDir, cutoff) {
+			g.Recent++
+		}
+	}
 	groups := []AIGroup{}
 	for _, g := range byMonth {
 		groups = append(groups, *g)
@@ -1268,6 +1569,30 @@ func aiTargets(root string, tool aiTool, part aiPart, groups []string) (targets 
 			}
 		}
 		return paths, 0, nil
+	case part.ID == "zcode.subagentTranscripts":
+		// Skip the entire parent session folder (cli/agents/<sess>) whenever
+		// any file inside it was written within the last 24 hours, so active
+		// subagents and sibling metadata are never stripped mid-run.
+		sessionRecent := map[string]bool{}
+		for _, path := range paths {
+			info, err := os.Lstat(path)
+			if err != nil || !info.Mode().IsRegular() {
+				kept++
+				continue
+			}
+			sessDir := filepath.Dir(filepath.Dir(path))
+			recent, ok := sessionRecent[sessDir]
+			if !ok {
+				recent = aiDirRecent(sessDir, cutoff)
+				sessionRecent[sessDir] = recent
+			}
+			if recent {
+				kept++
+				continue
+			}
+			targets = append(targets, path)
+		}
+		return targets, kept, nil
 	case part.Sessions == "trae-projects":
 		// Keys are project folders (absolute). A session goes with its
 		// .lock and .artifacts folder, only when none of them is recent.
@@ -1301,6 +1626,43 @@ func aiTargets(root string, tool aiTool, part aiPart, groups []string) (targets 
 			targets = append(targets, session...)
 			return nil
 		})
+		return targets, kept, nil
+	case part.Sessions == "agy-months":
+		if len(groups) == 0 {
+			return nil, 0, errAIRefused
+		}
+		want := map[string]bool{}
+		for _, key := range groups {
+			clean := filepath.ToSlash(filepath.Clean(key))
+			if clean == "." || len(clean) != 7 || clean[4] != '/' || filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") || strings.Contains(clean, "/../") {
+				return nil, 0, errAIRefused
+			}
+			want[clean] = true
+		}
+		dir := paths[0]
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, 0, nil
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Type()&fs.ModeSymlink != 0 {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			convDir := filepath.Join(dir, e.Name())
+			key, _, size, _ := agyConvStats(context.Background(), convDir, info.ModTime())
+			if size == 0 || !want[key] {
+				continue
+			}
+			if aiDirRecent(convDir, cutoff) {
+				kept++
+				continue
+			}
+			targets = append(targets, convDir)
+		}
 		return targets, kept, nil
 	case part.Sessions != "" || part.Releases:
 		if len(groups) == 0 {
@@ -1369,6 +1731,32 @@ func aiTargets(root string, tool aiTool, part aiPart, groups []string) (targets 
 	default:
 		return paths, 0, nil
 	}
+}
+
+// aiDirRecent reports whether any entry inside dir was modified at or after
+// cutoff, failing closed if the directory or any entry cannot be inspected.
+func aiDirRecent(dir string, cutoff time.Time) bool {
+	recent := false
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			recent = true
+			return fs.SkipAll
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			recent = true
+			return fs.SkipAll
+		}
+		info, err := d.Info()
+		if err != nil || !info.ModTime().Before(cutoff) {
+			recent = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return recent || err != nil
 }
 
 // claudeSessionFolders replaces the files of a Claude session's folder

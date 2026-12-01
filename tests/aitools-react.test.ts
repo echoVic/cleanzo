@@ -229,8 +229,11 @@ test("the Orca sidebar entry starts hidden and shows only when the tool is liste
   for (const m of html.matchAll(/<button class="([^"]*)" data-view="aitools" data-tool="([^"]+)"/g)) {
     buttons.set(m[2]!, new Set(m[1]!.split(" ")));
   }
-  expect([...buttons.keys()]).toEqual(["claude", "codex", "trae", "orca"]);
+  expect([...buttons.keys()]).toEqual(["claude", "codex", "trae", "orca", "zcode", "opencode", "agy"]);
   expect(buttons.get("orca")!.has("hidden")).toBe(true);
+  expect(buttons.get("zcode")!.has("hidden")).toBe(true);
+  expect(buttons.get("opencode")!.has("hidden")).toBe(true);
+  expect(buttons.get("agy")!.has("hidden")).toBe(true);
   const env = (await import("./page-harness")).changes();
   try {
     const { aiApi } = await import("../src/react/ai/api");
@@ -242,21 +245,39 @@ test("the Orca sidebar entry starts hidden and shows only when the tool is liste
       },
     } });
     let orca = true;
+    let zcode = true;
+    let opencode = true;
+    let agy = true;
     env.spy(aiApi, "listTools").mockImplementation(async () => [
       { id: "claude", name: "Claude Code", installed: false },
       { id: "codex", name: "Codex", installed: true },
       { id: "trae", name: "TRAE", installed: false },
       { id: "orca", name: "Orca", installed: orca },
+      { id: "zcode", name: "ZCode", installed: zcode },
+      { id: "opencode", name: "OpenCode", installed: opencode },
+      { id: "agy", name: "Antigravity CLI", installed: agy },
     ]);
     await initReactAITools();
     expect(buttons.get("orca")!.has("hidden")).toBe(false);
+    expect(buttons.get("zcode")!.has("hidden")).toBe(false);
+    expect(buttons.get("opencode")!.has("hidden")).toBe(false);
+    expect(buttons.get("agy")!.has("hidden")).toBe(false);
     orca = false;
+    zcode = false;
+    opencode = false;
+    agy = false;
     await initReactAITools();
     expect(buttons.get("orca")!.has("hidden")).toBe(true);
+    expect(buttons.get("zcode")!.has("hidden")).toBe(true);
+    expect(buttons.get("opencode")!.has("hidden")).toBe(true);
+    expect(buttons.get("agy")!.has("hidden")).toBe(true);
   } finally { env.restore(); }
   // 点进去时页面标题用工具自己的名字。
   const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
   expect(main).toContain('orca: "Orca"');
+  expect(main).toContain('zcode: "ZCode"');
+  expect(main).toContain('opencode: "OpenCode"');
+  expect(main).toContain('agy: "Antigravity CLI"');
 });
 
 test("Orca's page and every part it can list read in Chinese and English", async () => {
@@ -286,6 +307,83 @@ test("Orca's idle page names what a scan looks for: conversations and caches, no
     const hero = page.find((el) => typeof el.props.onCta === "function")!;
     expect(hero.props.guide).toBe(t("ai.idle.guide.orca" as never));
     expect(hero.props.chips).toEqual([t("ai.chip.sessions"), t("ai.chip.cache")]);
+  } finally { env.restore(); }
+});
+
+// ---- ZCode：第五个工具 ----
+
+test("ZCode's page and every part it can list read in Chinese and English", async () => {
+  const { readFileSync } = await import("node:fs");
+  const go = readFileSync(new URL("../aitools.go", import.meta.url), "utf8");
+  const ids = [...go.matchAll(/\{ID: "(zcode\.[A-Za-z0-9.]+)"/g)].map((m) => m[1]!);
+  expect(ids).toContain("zcode.oldReleases");
+  expect(ids).toContain("zcode.desktop.cache");
+  expect(ids).toContain("zcode.cliDb");
+  const optionalLose = [
+    "zcode.subagentTranscripts", "zcode.cliExec", "zcode.tmp", "zcode.backups",
+    "zcode.v2Backups", "zcode.v2Migrations", "zcode.cliDbBackups", "zcode.cliDbBackupsAlt",
+    "zcode.cliDbBackupFiles", "zcode.v2BackupFiles", "zcode.v2BackupJson",
+    "zcode.v2CorruptSettings", "zcode.v2PreConfig", "zcode.cliConfigBackups",
+    "zcode.desktop.webWorkers",
+  ];
+  const env = (await import("./page-harness")).changes();
+  try {
+    for (const lang of ["zh", "en"] as const) {
+      env.lang(lang);
+      const keys = [
+        "ai.head.zcode", "ai.idle.guide.zcode", "ai.chip.backups",
+        ...optionalLose.map((id) => `ai.part.${id}.lose`),
+        ...ids.flatMap((id) => [`ai.part.${id}.name`, `ai.part.${id}.desc`]),
+      ];
+      for (const key of keys) expect(t(key as never)).not.toBe(key);
+    }
+  } finally { env.restore(); }
+});
+
+test("ZCode's idle page names caches, backups and old versions", async () => {
+  const env = (await import("./page-harness")).changes();
+  try {
+    const { AIToolPage } = await import("../src/react/ai/AIToolPage");
+    const page = env.page(AIToolPage, { toolId: "zcode", toolName: "ZCode", visit: 1, active: true, request: { tab: null, nonce: 0 } });
+    await page.settle();
+    expect(page.text()).toContain(t("ai.head.zcode" as never));
+    const hero = page.find((el) => typeof el.props.onCta === "function")!;
+    expect(hero.props.guide).toBe(t("ai.idle.guide.zcode" as never));
+    expect(hero.props.chips).toEqual([t("ai.chip.cache"), t("ai.chip.backups"), t("ai.chip.oldVersions")]);
+  } finally { env.restore(); }
+});
+
+test("OpenCode and Antigravity CLI pages and parts read in Chinese and English", async () => {
+  const { readFileSync } = await import("node:fs");
+  const go = readFileSync(new URL("../aitools.go", import.meta.url), "utf8");
+  const ids = [...go.matchAll(/\{ID: "((?:opencode|agy)\.[A-Za-z0-9.]+)"/g)].map((m) => m[1]!);
+  expect(ids).toContain("opencode.logs");
+  expect(ids).toContain("opencode.database");
+  expect(ids).toContain("agy.conversations");
+  expect(ids).toContain("agy.settings");
+  const env = (await import("./page-harness")).changes();
+  try {
+    for (const lang of ["zh", "en"] as const) {
+      env.lang(lang);
+      const keys = [
+        "ai.head.opencode", "ai.idle.guide.opencode", "ai.head.agy", "ai.idle.guide.agy",
+        "ai.part.opencode.snapshots.lose", "ai.part.opencode.cachePackages.lose",
+        "ai.part.opencode.promptHistory.lose", "ai.part.agy.conversations.lose",
+        ...ids.flatMap((id) => [`ai.part.${id}.name`, `ai.part.${id}.desc`]),
+      ];
+      for (const key of keys) expect(t(key as never)).not.toBe(key);
+    }
+    const { AIToolPage } = await import("../src/react/ai/AIToolPage");
+    for (const tool of [
+      { id: "opencode", name: "OpenCode", chips: [t("ai.chip.cache"), t("ai.chip.snapshots")] },
+      { id: "agy", name: "Antigravity CLI", chips: [t("ai.chip.sessions"), t("ai.chip.cache")] },
+    ]) {
+      const page = env.page(AIToolPage, { toolId: tool.id, toolName: tool.name, visit: 1, active: true, request: { tab: null, nonce: 0 } });
+      await page.settle();
+      expect(page.text()).toContain(t(`ai.head.${tool.id}` as never));
+      const hero = page.find((el) => typeof el.props.onCta === "function")!;
+      expect(hero.props.chips).toEqual(tool.chips);
+    }
   } finally { env.restore(); }
 });
 
