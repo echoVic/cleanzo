@@ -737,3 +737,132 @@ func TestToolRootsCountClonesOnce(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 }
+
+func TestDockerCleanupEstimateRunAndDaemonDown(t *testing.T) {
+	env := testEnv(t)
+	bin := t.TempDir()
+	log := filepath.Join(bin, "docker.calls")
+	fakeTool(t, bin, "docker", `echo "$@" >> `+shellPath(log)+`
+case "$1 $2" in
+"system df") printf '{"Type":"Images","Reclaimable":"500MB"}\n{"Type":"Build Cache","Reclaimable":"2.5GB (100%%)"}\n' ;;
+"images --filter") printf '300MB\n200MB\n' ;;
+"builder prune") echo "Total reclaimed space: 2.5GB" ;;
+"image prune") echo "Total reclaimed space: 500MB" ;;
+*) exit 1 ;;
+esac`)
+	stageTools(t, &env, bin)
+
+	items, _ := scanJunk(context.Background(), env, nil, nil)
+	got := map[string]JunkItem{}
+	for _, it := range items {
+		got[it.ID] = it
+	}
+	if it := got["dev.docker-cache"]; it.Size != 2500000000 || !it.Estimate || it.Default {
+		t.Fatalf("dev.docker-cache = %+v", it)
+	}
+	if it := got["review.docker-images"]; it.Size != 500000000 || !it.Estimate || it.Default {
+		t.Fatalf("review.docker-images = %+v", it)
+	}
+
+	psCommands = func() ([]byte, error) { return []byte("docker build .\n"), nil }
+	if res := cleanJunk(context.Background(), env, []JunkSelection{{ID: "dev.docker-cache"}}, time.Time{}, cleanHooks{}); res[0].Skipped != "busy" {
+		t.Fatalf("busy docker clean = %+v", res)
+	}
+
+	psCommands = func() ([]byte, error) { return nil, nil }
+	res := cleanJunk(context.Background(), env, []JunkSelection{{ID: "dev.docker-cache"}, {ID: "review.docker-images"}}, time.Time{}, cleanHooks{})
+	if len(res) != 2 || res[0].Freed != 2500000000 || res[1].Freed != 500000000 {
+		t.Fatalf("docker clean = %+v", res)
+	}
+
+	// Stopped daemon must return 0 size and no problem error instead of tool-failed.
+	fakeTool(t, bin, "docker", `echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1`)
+	items, _ = scanJunk(context.Background(), env, nil, nil)
+	for _, it := range items {
+		if (it.ID == "dev.docker-cache" || it.ID == "review.docker-images") && (it.Size != 0 || it.Problem != "" || it.ProblemDetail != "") {
+			t.Fatalf("stopped docker daemon must stay hidden, got %+v", it)
+		}
+	}
+}
+
+func TestPodmanCleanupEstimateAndRun(t *testing.T) {
+	env := testEnv(t)
+	bin := t.TempDir()
+	state := filepath.Join(bin, "pruned")
+	fakeTool(t, bin, "podman", `case "$1 $2" in
+"system df")
+  if [ -f `+shellPath(state)+` ]; then
+    echo '[{"Type":"Build Cache","RawReclaimable":0}]'
+  else
+    echo '[{"Type":"Build Cache","RawReclaimable":1234567}]'
+  fi ;;
+"images --filter")
+  if [ -f `+shellPath(state)+`.img ]; then
+    echo ""
+  else
+    echo "400MB"
+  fi ;;
+"builder prune") touch `+shellPath(state)+` ;;
+"image prune") touch `+shellPath(state)+`.img ;;
+*) exit 1 ;;
+esac`)
+	stageTools(t, &env, bin)
+
+	items, _ := scanJunk(context.Background(), env, nil, nil)
+	got := map[string]JunkItem{}
+	for _, it := range items {
+		got[it.ID] = it
+	}
+	if it := got["dev.podman-cache"]; it.Size != 1234567 {
+		t.Fatalf("dev.podman-cache = %+v", it)
+	}
+	if it := got["review.podman-images"]; it.Size != 400000000 {
+		t.Fatalf("review.podman-images = %+v", it)
+	}
+	res := cleanJunk(context.Background(), env, []JunkSelection{{ID: "dev.podman-cache"}, {ID: "review.podman-images"}}, time.Time{}, cleanHooks{})
+	if len(res) != 2 || res[0].Freed != 1234567 || res[1].Freed != 400000000 {
+		t.Fatalf("podman clean = %+v", res)
+	}
+}
+
+func TestSimctlRuntimesCleanup(t *testing.T) {
+	env := testEnv(t)
+	env.apps.keys["com.apple.dt.xcode"] = appRef{BundleID: "com.apple.dt.Xcode", Name: "Xcode"}
+	bin := t.TempDir()
+	deleted := filepath.Join(bin, "deleted")
+	oldTS := time.Now().Add(-45 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	newTS := time.Now().Add(-2 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	fakeTool(t, bin, "xcrun", `case "$*" in
+"simctl list devices unavailable -j") echo '{"devices":{}}' ;;
+"simctl runtime list -j")
+  if [ -f `+shellPath(deleted)+` ]; then
+    echo '{"new":{"deletable":true,"sizeBytes":2000,"lastUsedAt":"`+newTS+`"}}'
+  else
+    echo '{"old":{"deletable":true,"sizeBytes":9000,"lastUsedAt":"`+oldTS+`"},"new":{"deletable":true,"sizeBytes":2000,"lastUsedAt":"`+newTS+`"},"sys":{"deletable":false,"sizeBytes":5000,"lastUsedAt":"`+oldTS+`"}}'
+  fi ;;
+"simctl runtime delete --notUsedSinceDays 30") touch `+shellPath(deleted)+` ;;
+*) exit 1 ;;
+esac`)
+	stageTools(t, &env, bin)
+
+	items, _ := scanJunk(context.Background(), env, nil, nil)
+	var rt *JunkItem
+	for i := range items {
+		if items[i].ID == "review.simulator-runtimes" {
+			rt = &items[i]
+		}
+	}
+	if rt == nil || rt.Size != 9000 || rt.Default || rt.Estimate {
+		t.Fatalf("review.simulator-runtimes = %+v", rt)
+	}
+
+	env.guard.running["com.apple.iphonesimulator"] = true
+	if res := cleanJunk(context.Background(), env, []JunkSelection{{ID: "review.simulator-runtimes"}}, time.Time{}, cleanHooks{}); res[0].Skipped != "running" {
+		t.Fatalf("running simulator = %+v", res)
+	}
+	delete(env.guard.running, "com.apple.iphonesimulator")
+	res := cleanJunk(context.Background(), env, []JunkSelection{{ID: "review.simulator-runtimes"}}, time.Time{}, cleanHooks{})
+	if len(res) != 1 || res[0].Freed != 9000 || !exists(deleted) {
+		t.Fatalf("runtime clean = %+v", res)
+	}
+}

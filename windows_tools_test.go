@@ -63,6 +63,15 @@ func TestWindowsAICommandLines(t *testing.T) {
 		{`C:\Users\a\bin\CODEX.EXE app-server`, "codex"},
 		{`"C:\Users\a\bin\claude.exe" --help`, "claude"},
 		{`C:\Users\a\.local\bin\traex.exe`, "trae"},
+		{`"C:\Users\a\AppData\Local\Programs\ZCode\ZCode.exe" --type=renderer`, "zcode"},
+		{`"C:\Users\a\AppData\Local\Programs\ZCode Preview\ZCode Preview.exe"`, "zcode"},
+		{`node.exe C:\Users\a\AppData\Local\Programs\ZCode\resources\glm\zcode.cjs app-server --stdio`, "zcode"},
+		{`zcode-cli`, "zcode"},
+		{`C:\Users\a\bin\zcode.exe --resume`, "zcode"},
+		{`C:\Users\a\bin\opencode.exe serve`, "opencode"},
+		{`"C:\Program Files\OpenCode\OpenCode.app\opencode.exe"`, "opencode"},
+		{`C:\Users\a\bin\agy.exe --chat`, "agy"},
+		{`antigravity-cli --headless`, "agy"},
 	} {
 		for _, tool := range aiTools {
 			if tool.ID == tc.id && !aiCommandRunning(tc.line, tool, true) {

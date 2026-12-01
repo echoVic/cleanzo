@@ -6,7 +6,7 @@ import { setPlatformForTest } from "../src/platform";
 
 // 无豁免：隐藏页的文案也有覆盖，避免以后复用时漏出平台术语。
 const allowList: Record<string, string> = {};
-const forbidden = /废纸篓|访达|Finder|Trash|macOS|\bMac\b|系统设置|System Settings|Dock|活动监视器|Activity Monitor|~\/Library|\.app|完全磁盘访问|Full Disk Access/;
+const forbidden = /废纸篓|访达|Finder|Trash|macOS|\bMac\b|系统设置|System Settings|\bDock\b|活动监视器|Activity Monitor|~\/Library|\.app|完全磁盘访问|Full Disk Access/;
 const source = readFileSync(new URL("../src/i18n.ts", import.meta.url), "utf8");
 const keys = [...Object.keys(nativeMessages.zh), ...new Set([...source.matchAll(/^    "([^"]+)":/gm)].map(m => m[1]!))];
 afterEach(() => { setPlatformForTest(undefined); setPref("system"); });

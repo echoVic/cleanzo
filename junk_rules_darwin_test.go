@@ -218,6 +218,31 @@ func TestCleanJunkTrashFirstAndScannedAt(t *testing.T) {
 	}
 }
 
+func TestAndroidAVDCleansSelectedToTrash(t *testing.T) {
+	env := testEnv(t)
+	avd1 := filepath.Join(env.home, ".android/avd/Pixel_8.avd")
+	avd2 := filepath.Join(env.home, ".android/avd/Pixel_9.avd")
+	cache := filepath.Join(env.home, ".android/cache/dl.bin")
+	writeFile(t, filepath.Join(avd1, "userdata.img"), 400)
+	writeFile(t, filepath.Join(avd2, "userdata.img"), 600)
+	writeFile(t, cache, 100)
+
+	items, _ := scanJunk(context.Background(), env, nil, nil)
+	var row *JunkItem
+	for i := range items {
+		if items[i].ID == "review.android-avd" {
+			row = &items[i]
+		}
+	}
+	if row == nil || row.Default || !row.Trash || row.Size != 1000 || len(row.Subs) != 2 {
+		t.Fatalf("review.android-avd = %+v", row)
+	}
+	res := cleanJunk(context.Background(), env, []JunkSelection{{ID: "review.android-avd", Paths: []string{avd1}}}, time.Time{}, cleanHooks{})
+	if len(res) != 1 || res[0].Trashed != 400 || exists(avd1) || !exists(avd2) || !exists(cache) || !exists(filepath.Join(env.home, ".Trash/Pixel_8.avd")) {
+		t.Fatalf("avd clean = %+v", res)
+	}
+}
+
 // TestCleanKeepsWhatReachedTheTrashAfterTheScan: emptying the Trash deletes
 // what the scan showed; what arrives later stays recoverable, and the result
 // says the Trash was not emptied.

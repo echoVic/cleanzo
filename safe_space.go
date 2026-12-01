@@ -47,12 +47,16 @@ func measureSafeSpace(ctx context.Context, env junkEnv) SafeSpace {
 // cleanSafeSpace deletes rows of the measure. Whatever else it is handed is
 // no row to it: the rows are looked for as the measure looked for them.
 func cleanSafeSpace(ctx context.Context, env junkEnv, ids []string, measuredAt time.Time, hooks cleanHooks) []CleanResult {
+	return cleanSafeSpaceWithSource(ctx, env, ids, measuredAt, hooks, "low-space")
+}
+
+func cleanSafeSpaceWithSource(ctx context.Context, env junkEnv, ids []string, measuredAt time.Time, hooks cleanHooks, source string) []CleanResult {
 	env.safeOnly = true
 	selections := make([]JunkSelection, len(ids))
 	for i, id := range ids {
 		selections[i] = JunkSelection{ID: id}
 	}
-	return cleanJunkRecorded(ctx, env, selections, measuredAt, hooks, "low-space")
+	return cleanJunkRecorded(ctx, env, selections, measuredAt, hooks, source)
 }
 
 // SafeSpace measures what cleaning the rows a scan selects by itself would

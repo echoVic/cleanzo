@@ -58,6 +58,8 @@ func TestWindowsRuleExpansion(t *testing.T) {
 		"dev.pip":         "AppData/Local/pip/Cache/data",
 		"sys.wer":         "AppData/Local/CrashDumps/test.dmp",
 		"sys.shadercache": "AppData/Local/D3DSCache/data",
+		"dev.scoop":       "scoop/cache/demo.7z",
+		"dev.winget":      "AppData/Local/Temp/WinGet/pkg/setup.msix",
 		"app:dir:fixture": "AppData/Roaming/Fixture/Code Cache/data",
 	}
 	for _, rel := range fixtures {

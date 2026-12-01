@@ -23,6 +23,9 @@ type toolCommand struct {
 	Busy     []string
 	Timeout  time.Duration
 	Estimate func(env junkEnv, tool string) (size int64, upper bool, roots []string, err error)
+	// Freed computes reclaimed bytes after Args succeeds when the tool manages
+	// storage outside user-home folders (brew, docker, podman, simctl runtime).
+	Freed func(env junkEnv, tool string, before int64, out string) int64
 }
 
 // toolFailure is an estimate whose tool command failed or ran out of time.
@@ -119,6 +122,9 @@ var brewCleanup = toolCommand{
 		out, err := runEstimate(env.toolContext(), tool, []string{"cleanup", "--prune=30", "--dry-run"}, 5*time.Minute)
 		return parseBrewFreed(out), false, nil, err
 	},
+	Freed: func(_ junkEnv, _ string, _ int64, out string) int64 {
+		return parseBrewFreed(out)
+	},
 }
 
 // pnpmPrune lets pnpm remove unused packages from its store.
@@ -180,6 +186,142 @@ var simctlCleanup = toolCommand{
 		size, err := env.toolRootsSize(roots)
 		return size, false, roots, err
 	},
+}
+
+// dockerBusyPatterns matches active container builds and registry transfers.
+var dockerBusyPatterns = []string{"docker build", "docker-buildx", "buildx build", "docker compose build", "docker pull", "docker push"}
+
+// podmanBusyPatterns matches active Podman builds and registry transfers.
+var podmanBusyPatterns = []string{"podman build", "podman pull", "podman push"}
+
+// dockerBuildCacheCleanup lets Docker / OrbStack / Colima prune buildx cache.
+// Never touches named volumes.
+var dockerBuildCacheCleanup = toolCommand{
+	Tool: "docker", Args: []string{"builder", "prune", "-f"}, Busy: dockerBusyPatterns, Timeout: 5 * time.Minute,
+	Estimate: func(env junkEnv, tool string) (int64, bool, []string, error) {
+		size, err := estimateContainerDF(env, tool, "Build Cache")
+		return size, true, nil, err
+	},
+	Freed: func(env junkEnv, tool string, before int64, out string) int64 {
+		if n, ok := parseDockerReclaimed(out); ok {
+			return n
+		}
+		after, err := estimateContainerDF(env, tool, "Build Cache")
+		if err != nil {
+			return 0
+		}
+		return max(0, before-after)
+	},
+}
+
+// dockerImagesCleanup prunes dangling (<none>) images only; never prunes -a or volumes.
+var dockerImagesCleanup = toolCommand{
+	Tool: "docker", Args: []string{"image", "prune", "-f"}, Busy: dockerBusyPatterns, Timeout: 5 * time.Minute,
+	Estimate: func(env junkEnv, tool string) (int64, bool, []string, error) {
+		size, err := estimateDanglingImages(env, tool)
+		return size, true, nil, err
+	},
+	Freed: func(env junkEnv, tool string, before int64, out string) int64 {
+		if n, ok := parseDockerReclaimed(out); ok {
+			return n
+		}
+		after, err := estimateDanglingImages(env, tool)
+		if err != nil {
+			return 0
+		}
+		return max(0, before-after)
+	},
+}
+
+// podmanBuildCacheCleanup prunes Podman builder cache. Never touches volumes.
+var podmanBuildCacheCleanup = toolCommand{
+	Tool: "podman", Args: []string{"builder", "prune", "-f"}, Busy: podmanBusyPatterns, Timeout: 5 * time.Minute,
+	Estimate: func(env junkEnv, tool string) (int64, bool, []string, error) {
+		size, err := estimateContainerDF(env, tool, "Build Cache")
+		return size, true, nil, err
+	},
+	Freed: func(env junkEnv, tool string, before int64, out string) int64 {
+		if n, ok := parseDockerReclaimed(out); ok {
+			return n
+		}
+		after, err := estimateContainerDF(env, tool, "Build Cache")
+		if err != nil {
+			return 0
+		}
+		return max(0, before-after)
+	},
+}
+
+// podmanImagesCleanup prunes Podman dangling images only; never touches volumes.
+var podmanImagesCleanup = toolCommand{
+	Tool: "podman", Args: []string{"image", "prune", "-f"}, Busy: podmanBusyPatterns, Timeout: 5 * time.Minute,
+	Estimate: func(env junkEnv, tool string) (int64, bool, []string, error) {
+		size, err := estimateDanglingImages(env, tool)
+		return size, true, nil, err
+	},
+	Freed: func(env junkEnv, tool string, before int64, out string) int64 {
+		if n, ok := parseDockerReclaimed(out); ok {
+			return n
+		}
+		after, err := estimateDanglingImages(env, tool)
+		if err != nil {
+			return 0
+		}
+		return max(0, before-after)
+	},
+}
+
+// Windows variants recognize .exe process names when normalized to lowercase.
+var (
+	windowsDockerBuildCacheCleanup = withWindowsBusy(dockerBuildCacheCleanup, "docker.exe")
+	windowsDockerImagesCleanup     = withWindowsBusy(dockerImagesCleanup, "docker.exe")
+	windowsPodmanBuildCacheCleanup = withWindowsBusy(podmanBuildCacheCleanup, "podman.exe")
+	windowsPodmanImagesCleanup     = withWindowsBusy(podmanImagesCleanup, "podman.exe")
+)
+
+func withWindowsBusy(c toolCommand, exe string) toolCommand {
+	win := make([]string, 0, len(c.Busy)+6)
+	for _, verb := range []string{"build", "pull", "push"} {
+		win = append(win, exe+" "+verb, exe+`" `+verb)
+	}
+	c.Busy = append(win, c.Busy...)
+	return c
+}
+
+// simctlRuntimesCleanup lets CoreSimulatorService delete unused Xcode Simulator runtimes (>30 days, no sudo).
+var simctlRuntimesCleanup = toolCommand{
+	Tool: "xcrun", Args: []string{"simctl", "runtime", "delete", "--notUsedSinceDays", "30"}, Timeout: 5 * time.Minute,
+	Estimate: func(env junkEnv, tool string) (int64, bool, []string, error) {
+		size, err := estimateSimctlRuntimes(env, tool)
+		return size, false, nil, err
+	},
+	Freed: func(env junkEnv, tool string, before int64, _ string) int64 {
+		after, err := estimateSimctlRuntimes(env, tool)
+		if err != nil {
+			return 0
+		}
+		return max(0, before-after)
+	},
+}
+
+// estimateSimctlRuntimes sums deletable Simulator runtimes unused for more than 30 days.
+func estimateSimctlRuntimes(env junkEnv, tool string) (int64, error) {
+	if _, ok := env.apps.lookup("com.apple.dt.Xcode"); !ok {
+		return 0, errBlocked
+	}
+	out, err := runTool(env.toolContext(), tool, []string{"simctl", "runtime", "list", "-j"}, 2*time.Minute)
+	if err != nil {
+		lower := strings.ToLower(out)
+		if strings.Contains(lower, "unrecognized") || strings.Contains(lower, "unknown command") || strings.Contains(lower, "usage:") {
+			return 0, errBlocked
+		}
+		return 0, estimateError(out, err)
+	}
+	total, ok := parseSimctlUnusedRuntimes([]byte(out), now().Add(-30*24*time.Hour))
+	if !ok {
+		return 0, estimateError(out, errors.New("failed"))
+	}
+	return total, nil
 }
 
 // nodeVersion reads the numerical parts of an nvm version directory.
@@ -284,6 +426,200 @@ func parseSimctlUnavailable(out []byte) []string {
 	}
 	slices.Sort(roots)
 	return slices.Compact(roots)
+}
+
+// parseSimctlUnusedRuntimes sums SizeBytes for deletable Xcode simulator runtimes
+// whose lastUsedAt is strictly before cutoff.
+func parseSimctlUnusedRuntimes(out []byte, cutoff time.Time) (int64, bool) {
+	trimmed := strings.TrimSpace(string(out))
+	if trimmed == "" || trimmed == "{}" {
+		return 0, true
+	}
+	var runtimes map[string]struct {
+		Deletable  bool   `json:"deletable"`
+		SizeBytes  int64  `json:"sizeBytes"`
+		LastUsedAt string `json:"lastUsedAt"`
+	}
+	if json.Unmarshal(out, &runtimes) != nil {
+		return 0, false
+	}
+	var total int64
+	for _, rt := range runtimes {
+		if !rt.Deletable || rt.SizeBytes <= 0 || rt.LastUsedAt == "" {
+			continue
+		}
+		usedAt, err := time.Parse(time.RFC3339Nano, rt.LastUsedAt)
+		if err != nil {
+			continue
+		}
+		if usedAt.Before(cutoff) {
+			total += rt.SizeBytes
+		}
+	}
+	return total, true
+}
+
+// containerDFRow matches a row emitted by `docker system df --format json` or `podman system df --format json`.
+type containerDFRow struct {
+	Type           string `json:"Type"`
+	Reclaimable    string `json:"Reclaimable"`
+	RawReclaimable *int64 `json:"RawReclaimable"`
+}
+
+// parseContainerDFReclaimable extracts the reclaimable byte count for rowType
+// from either a JSON array (Podman / newer Docker) or NDJSON lines.
+func parseContainerDFReclaimable(out, rowType string) (int64, error) {
+	trimmed := strings.TrimSpace(out)
+	if trimmed == "" {
+		return 0, nil
+	}
+	var rows []containerDFRow
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &rows); err != nil {
+			return 0, err
+		}
+	} else {
+		for _, line := range strings.Split(trimmed, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			var row containerDFRow
+			if err := json.Unmarshal([]byte(line), &row); err != nil {
+				return 0, err
+			}
+			rows = append(rows, row)
+		}
+	}
+	for _, row := range rows {
+		if strings.EqualFold(row.Type, rowType) {
+			if row.RawReclaimable != nil {
+				return max(0, *row.RawReclaimable), nil
+			}
+			return parseHumanBytes(row.Reclaimable), nil
+		}
+	}
+	return 0, nil
+}
+
+// estimateContainerDF queries `docker`/`podman system df` and hides the row cleanly if the daemon is stopped.
+func estimateContainerDF(env junkEnv, tool, rowType string) (int64, error) {
+	args := []string{"system", "df", "--format", "json"}
+	if strings.Contains(strings.ToLower(filepath.Base(tool)), "docker") {
+		args = []string{"system", "df", "--format", "{{json .}}"}
+	}
+	out, err := runTool(env.toolContext(), tool, args, time.Minute)
+	if err != nil {
+		if isContainerDaemonDown(out) {
+			return 0, errBlocked
+		}
+		return 0, estimateError(out, err)
+	}
+	n, parseErr := parseContainerDFReclaimable(out, rowType)
+	if parseErr != nil {
+		return 0, estimateError(out, parseErr)
+	}
+	return n, nil
+}
+
+// estimateDanglingImages sums `Size` across dangling (<none>) images reported by docker/podman.
+func estimateDanglingImages(env junkEnv, tool string) (int64, error) {
+	out, err := runTool(env.toolContext(), tool, []string{"images", "--filter", "dangling=true", "--format", "{{.Size}}"}, time.Minute)
+	if err != nil {
+		if isContainerDaemonDown(out) {
+			return 0, errBlocked
+		}
+		return 0, estimateError(out, err)
+	}
+	return parseImageSizes(out), nil
+}
+
+// isContainerDaemonDown reports whether a failed container CLI output merely
+// indicates the local daemon / VM is stopped.
+func isContainerDaemonDown(out string) bool {
+	lower := strings.ToLower(out)
+	for _, msg := range []string{
+		"cannot connect to the docker daemon",
+		"is the docker daemon running",
+		"failed to connect to the docker api",
+		"cannot connect to podman",
+		"unable to connect to podman",
+		"dockerdesktoplinuxengine",
+		"podman machine",
+		"connection refused",
+		"no such file or directory",
+		"the system cannot find the file specified",
+	} {
+		if strings.Contains(lower, msg) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	humanBytePattern       = regexp.MustCompile(`(?i)^\s*([\d.]+)\s*([kmgt]?i?b)\b`)
+	dockerReclaimedPattern = regexp.MustCompile(`(?i)Total reclaimed space:\s*([^\r\n]+)`)
+)
+
+// parseHumanBytes parses sizes like "3.42GB (100%)", "128MiB", "45.6 kB", or "0B".
+func parseHumanBytes(s string) int64 {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '('); i >= 0 {
+		s = strings.TrimSpace(s[:i])
+	}
+	m := humanBytePattern.FindStringSubmatch(s)
+	if len(m) != 3 {
+		return 0
+	}
+	val, err := strconv.ParseFloat(m[1], 64)
+	if err != nil || val <= 0 {
+		return 0
+	}
+	var mult float64
+	switch strings.ToLower(m[2]) {
+	case "b":
+		mult = 1
+	case "kb":
+		mult = 1e3
+	case "kib":
+		mult = float64(int64(1) << 10)
+	case "mb":
+		mult = 1e6
+	case "mib":
+		mult = float64(int64(1) << 20)
+	case "gb":
+		mult = 1e9
+	case "gib":
+		mult = float64(int64(1) << 30)
+	case "tb":
+		mult = 1e12
+	case "tib":
+		mult = float64(int64(1) << 40)
+	default:
+		return 0
+	}
+	return int64(val * mult)
+}
+
+// parseDockerReclaimed extracts "Total reclaimed space: ..." from docker/podman prune output.
+func parseDockerReclaimed(out string) (int64, bool) {
+	m := dockerReclaimedPattern.FindStringSubmatch(out)
+	if len(m) != 2 {
+		return 0, false
+	}
+	return parseHumanBytes(m[1]), true
+}
+
+// parseImageSizes sums human-readable sizes emitted line by line.
+func parseImageSizes(out string) int64 {
+	var total int64
+	for _, line := range strings.Split(out, "\n") {
+		if strings.TrimSpace(line) != "" {
+			total += parseHumanBytes(line)
+		}
+	}
+	return total
 }
 
 // toolContext uses the current pass's cancellation for command estimates.
@@ -467,8 +803,8 @@ func cleanTool(ctx context.Context, rule *Rule, env junkEnv, hooks cleanHooks, c
 		}
 		return res
 	}
-	if command.Tool == "brew" {
-		res.Freed = parseBrewFreed(out)
+	if command.Freed != nil {
+		res.Freed = command.Freed(env, tool, before, out)
 	} else {
 		after, err := env.toolRootsSize(roots)
 		if err != nil {

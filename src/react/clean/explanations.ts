@@ -4,7 +4,10 @@ import type { useT } from "../../ui/i18n-react";
 
 /** 由官方工具清理的规则，以及各自调用的命令名。 */
 const commandTools = new Map([
-  ["review.simulators", "xcrun"], ["dev.go-mod", "go"], ["dev.homebrew-old", "brew"], ["dev.pnpm-store", "pnpm"],
+  ["review.simulators", "xcrun"], ["review.simulator-runtimes", "xcrun"],
+  ["dev.docker-cache", "docker"], ["review.docker-images", "docker"],
+  ["dev.podman-cache", "podman"], ["review.podman-images", "podman"],
+  ["dev.go-mod", "go"], ["dev.homebrew-old", "brew"], ["dev.pnpm-store", "pnpm"],
 ]);
 
 /** 规则清理时调用的命令名；不是工具规则时为 undefined。 */

@@ -224,3 +224,55 @@ func TestParseBrewFreed(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerAndSimctlParsers(t *testing.T) {
+	if got := parseHumanBytes("3.42GB (100%)"); got != 3420000000 {
+		t.Fatalf("parseHumanBytes = %d", got)
+	}
+	if got := parseHumanBytes("1.5 GiB"); got != 1610612736 {
+		t.Fatalf("parseHumanBytes GiB = %d", got)
+	}
+	if got, ok := parseDockerReclaimed("Deleted build cache objects\nTotal reclaimed space: 512MB\n"); !ok || got != 512000000 {
+		t.Fatalf("parseDockerReclaimed = %d, %t", got, ok)
+	}
+	ndjson := "{\"Type\":\"Images\",\"Reclaimable\":\"1.2GB (50%)\"}\n{\"Type\":\"Build Cache\",\"Reclaimable\":\"2.5GB\"}\n"
+	if got, err := parseContainerDFReclaimable(ndjson, "Build Cache"); err != nil || got != 2500000000 {
+		t.Fatalf("ndjson df = %d, %v", got, err)
+	}
+	jsonArr := `[{"Type":"Images","RawReclaimable":123},{"Type":"Build Cache","Reclaimable":"4GB","RawReclaimable":4096}]`
+	if got, err := parseContainerDFReclaimable(jsonArr, "Build Cache"); err != nil || got != 4096 {
+		t.Fatalf("json array df = %d, %v", got, err)
+	}
+	if got := parseImageSizes("120MB\n1.5GB\n"); got != 1620000000 {
+		t.Fatalf("parseImageSizes = %d", got)
+	}
+	if !isContainerDaemonDown("Cannot connect to the Docker daemon at unix:///var/run/docker.sock.") {
+		t.Fatal("expected daemon down match")
+	}
+	if isContainerDaemonDown("Error: unknown flag: --bogus") {
+		t.Fatal("unexpected daemon down match")
+	}
+
+	cutoff := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC).Add(-30 * 24 * time.Hour)
+	rtJSON := `{
+		"old-unused": {"deletable": true, "sizeBytes": 8000000000, "lastUsedAt": "2026-08-01T10:00:00Z"},
+		"recent-used": {"deletable": true, "sizeBytes": 7000000000, "lastUsedAt": "2026-10-10T10:00:00Z"},
+		"bundled": {"deletable": false, "sizeBytes": 5000000000, "lastUsedAt": "2025-01-01T00:00:00Z"}
+	}`
+	if got, ok := parseSimctlUnusedRuntimes([]byte(rtJSON), cutoff); !ok || got != 8000000000 {
+		t.Fatalf("parseSimctlUnusedRuntimes = %d, %t", got, ok)
+	}
+
+	if !commandBusy("docker build -t app .\n", dockerBuildCacheCleanup.Busy, false) {
+		t.Fatal("docker build should mark busy")
+	}
+	if commandBusy("docker ps -a\n", dockerBuildCacheCleanup.Busy, false) {
+		t.Fatal("docker ps should not mark build cache busy")
+	}
+	if !commandBusy(`"C:\Program Files\Docker\docker.exe" build .`, windowsDockerBuildCacheCleanup.Busy, true) {
+		t.Fatal("windows docker.exe build should mark busy")
+	}
+	if !commandBusy("podman pull alpine\n", podmanImagesCleanup.Busy, false) {
+		t.Fatal("podman pull should mark busy")
+	}
+}

@@ -103,6 +103,7 @@ var ruleRecovery = map[recoveryKind][]string{
 	recoverRebuild: {
 		"sys.apple", "sys.shadercache",
 		"dev.go-build", "dev.xcode", "dev.simulator-caches", "dev.android",
+		"dev.docker-cache", "dev.podman-cache",
 		// Xcode copies a device's support files again the next time it connects.
 		"review.device-support",
 	},
@@ -115,21 +116,21 @@ var ruleRecovery = map[recoveryKind][]string{
 		"dev.npm", "dev.npx", "dev.pnpm", "dev.pnpm-store", "dev.pnpm-store-home", "dev.yarn", "dev.bun",
 		"dev.corepack", "dev.node-gyp", "dev.electron", "dev.typescript", "dev.puppeteer", "dev.playwright",
 		"dev.pip", "dev.uv", "dev.poetry", "dev.conda", "dev.cargo", "dev.go-mod",
-		"dev.cocoapods", "dev.swiftpm", "dev.carthage", "dev.gradle", "dev.maven", "dev.homebrew", "dev.nuget",
-		// Finder downloads the firmware again when a device is restored.
-		"review.ipsw",
+		"dev.cocoapods", "dev.swiftpm", "dev.carthage", "dev.gradle", "dev.maven", "dev.homebrew", "dev.nuget", "dev.scoop", "dev.winget",
+		// Finder downloads the firmware again when a device is restored; Xcode fetches runtimes again.
+		"review.ipsw", "review.simulator-runtimes",
 	},
 	recoverLeftover: {
 		"sys.crashdumps", "sys.wer", "sys.logs", "sys.temp",
 		"dev.homebrew-old",
-		// A simulator whose runtime is gone cannot start.
-		"review.simulators",
+		// A simulator whose runtime is gone cannot start; dangling images are untagged build intermediates.
+		"review.simulators", "review.docker-images", "review.podman-images",
 	},
 	recoverGone: {
 		"sys.trash",
 		"review.ios-backups", "review.xcode-archives", "review.mail-downloads",
 		// The user downloads or installs these again by hand.
-		"review.installers", "review.partial-downloads", "review.node-versions", "review.rust-toolchains",
+		"review.installers", "review.partial-downloads", "review.node-versions", "review.rust-toolchains", "review.android-avd",
 	},
 }
 
@@ -162,6 +163,11 @@ var darwinJunkRules = []Rule{
 	{ID: "review.device-support", Group: groupReview, Detail: detailDeviceSupport,
 		Targets: []Target{{Pattern: "Library/Developer/Xcode/*DeviceSupport", Mode: entriesOf}}},
 	{ID: "review.simulators", Group: groupReview, Command: &simctlCleanup},
+	{ID: "review.simulator-runtimes", Group: groupReview, Owners: []string{"com.apple.iphonesimulator", "com.apple.dt.Xcode"}, Command: &simctlRuntimesCleanup},
+	{ID: "review.docker-images", Group: groupReview, Command: &dockerImagesCleanup},
+	{ID: "review.podman-images", Group: groupReview, Command: &podmanImagesCleanup},
+	{ID: "review.android-avd", Group: groupReview, Trash: true, Detail: detailFiles,
+		Targets: []Target{{Pattern: ".android/avd", Mode: entriesOf, Names: []string{"*.avd"}}}},
 	{ID: "review.installers", Group: groupReview, Trash: true, Detail: detailInstallers,
 		Targets: []Target{
 			{Pattern: "Downloads", Mode: recursiveFiles, Names: []string{"*.dmg", "*.pkg", "*.mpkg", "*.xip"}},
@@ -265,6 +271,8 @@ var darwinJunkRules = []Rule{
 	{ID: "dev.swiftpm", Group: groupDev, Default: true, Targets: []Target{{Pattern: "Library/Caches/org.swift.swiftpm", Mode: entriesOf}}},
 	{ID: "dev.carthage", Group: groupDev, Default: true, Targets: []Target{{Pattern: "Library/Caches/org.carthage.CarthageKit", Mode: entriesOf}}},
 	{ID: "dev.android", Group: groupDev, Default: true, Targets: []Target{{Pattern: ".android/cache", Mode: entriesOf}, {Pattern: ".android/build-cache", Mode: entriesOf}, {Pattern: "Library/Caches/Google/AndroidStudio*", Mode: entriesOf}}},
+	{ID: "dev.docker-cache", Group: groupDev, Command: &dockerBuildCacheCleanup},
+	{ID: "dev.podman-cache", Group: groupDev, Command: &podmanBuildCacheCleanup},
 	{ID: "dev.gradle", Group: groupDev, Targets: []Target{{Pattern: ".gradle/caches", Mode: entriesOf}}},
 	{ID: "dev.maven", Group: groupDev, Targets: []Target{{Pattern: ".m2/repository", Mode: entriesOf}}},
 	// Homebrew's API index and compiled code in the same folder cost a slow
@@ -336,6 +344,7 @@ var protectedPatterns = []string{
 	"Library/Caches/org.R-project.R/R/renv*", "Library/Caches/JetBrains*",
 	"Library/Caches/com.jetbrains.toolbox*", "Library/Mobile Documents*",
 	".ollama/models", ".cache/huggingface", ".cache/codex-runtimes",
+	"Library/Caches/llama.cpp", ".cache/llama.cpp",
 }
 
 // unselectedApps keep offline content in their caches (downloaded songs), so

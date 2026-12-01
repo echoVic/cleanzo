@@ -23,6 +23,8 @@ var toolDirs = func() []string {
 		filepath.Join(os.Getenv("ProgramFiles"), "nodejs"), filepath.Join(os.Getenv("ProgramFiles"), "Go", "bin"),
 		filepath.Join(homeDir(), "scoop", "shims"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WinGet", "Links"),
 		filepath.Join(homeDir(), ".bun", "bin"), filepath.Join(homeDir(), ".cargo", "bin"),
+		filepath.Join(os.Getenv("ProgramFiles"), "Docker", "Docker", "resources", "bin"),
+		filepath.Join(os.Getenv("ProgramFiles"), "RedHat", "Podman"),
 	}
 }
 
