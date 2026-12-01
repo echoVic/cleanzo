@@ -139,6 +139,9 @@ test("cache explanations preserve known browser scope and avoid inferring custom
       expect(custom.content).toContain(lang === "zh" ? "用途待确认" : "Purpose needs review");
       expect(custom.consequence).toContain(lang === "zh" ? "个人文件" : "personal files");
       expect(cleanupExplanation(item("dev.go-mod", "dev", 1), t).method).toBe(t("clean.explain.tool"));
+      for (const cmdId of ["dev.docker-cache", "review.docker-images", "dev.podman-cache", "review.podman-images", "review.simulator-runtimes"]) {
+        expect(cleanupExplanation(item(cmdId, "dev", 1), t).method).toBe(t("clean.explain.tool"));
+      }
     }
   } finally { env.restore(); }
 });

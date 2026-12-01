@@ -2017,6 +2017,12 @@ func main() {
 	if islandCheck() {
 		return
 	}
+	if code, handled := runCLI(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); handled {
+		if code != 0 {
+			os.Exit(code)
+		}
+		return
+	}
 	// Apply the saved appearance before the first window paints.
 	setThemeSource(mygo.ThemeSource(loadThemePreference()))
 	mygo.App.SetLanguages("en", "zh-Hans")

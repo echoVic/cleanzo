@@ -6,7 +6,7 @@ import { itemTitle } from "./helpers";
 import { HISTORY_SHOWN, fmtWhen, historyTotals, regrown, whenText } from "./history";
 
 /** 清理不是从清理页发起时，记录里写明是从哪里发起的。 */
-const SOURCES = new Set(["low-space", "trash-reminder"]);
+const SOURCES = new Set(["low-space", "trash-reminder", "cli", "mcp"]);
 
 /**
  * 清理记录的内容：最近的合计、这次扫描里清过又长回来的行、每一次清理清掉了什么。
