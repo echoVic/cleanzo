@@ -113,3 +113,36 @@ func TestWindowsHomeEnvironment(t *testing.T) {
 		t.Fatal("Windows home expansion or case-insensitive containment failed")
 	}
 }
+
+// TestPlatformImportSourceReadsOutsideTheProfile pins the read-only source rule:
+// a skill may be imported from any local folder, while removals stay inside the
+// profile and reparse points are refused on the way.
+func TestPlatformImportSourceReadsOutsideTheProfile(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	outside := t.TempDir()
+	if !platformImportSource(outside) {
+		t.Fatalf("read-only source outside the profile refused: %q", outside)
+	}
+	if platformCleanPath(outside) {
+		t.Fatal("cleaning accepted a path outside the profile")
+	}
+	skill := filepath.Join(outside, "demo")
+	mustMkdir(t, skill)
+	writeFile(t, filepath.Join(skill, "SKILL.md"), 12)
+	if !platformImportSource(skill) {
+		t.Fatalf("skill folder outside the profile refused: %q", skill)
+	}
+	for _, bad := range []string{`\\server\share\skill`, `\\?\C:\skill`, `C:\.`, `relative\folder`} {
+		if platformImportSource(bad) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	link := filepath.Join(outside, "linked")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if platformImportSource(link) {
+		t.Errorf("accepted a reparse point: %q", link)
+	}
+}

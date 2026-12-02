@@ -113,6 +113,10 @@ func resolveFinal(p string) string {
 // platformCleanPath adds no extra path restrictions on Darwin.
 func platformCleanPath(string) bool { return true }
 
+// platformImportSource adds no extra restrictions on Darwin for a folder that
+// is only read.
+func platformImportSource(string) bool { return true }
+
 // platformRemovalSafe leaves Darwin removal checks unchanged.
 func platformRemovalSafe(string, ...context.Context) bool { return true }
 

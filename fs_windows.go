@@ -199,6 +199,38 @@ func platformCleanPath(path string) bool {
 	return final != "" && within(final, home)
 }
 
+// platformImportSource accepts a folder that is read from rather than cleaned:
+// any local DOS path qualifies as long as no reparse point or cloud placeholder
+// sits on the way to it. Only removals are held to the profile.
+func platformImportSource(path string) bool {
+	if !windowsLocalPath(path) {
+		return false
+	}
+	abs := filepath.Clean(path)
+	prefix := filepath.VolumeName(abs) + string(filepath.Separator)
+	relative, err := filepath.Rel(prefix, abs)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return false
+	}
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		prefix = filepath.Join(prefix, part)
+		info, err := windowsPathLstat(prefix)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			return false
+		}
+		if !windowsEntrySafe(info) {
+			return false
+		}
+	}
+	return resolvePath(abs) != ""
+}
+
 // getFinalPathName allows native path-probe failure and cost regressions to be exercised.
 var getFinalPathName = windows.GetFinalPathNameByHandle
 

@@ -228,7 +228,10 @@ func (Cleaner) ImportCatalogSkillFolder(ctx context.Context, folder string, tool
 		return nil, err
 	}
 	name := filepath.Base(folder)
-	if !filepath.IsAbs(folder) || !catalogNameOK(name) || !platformCleanPath(folder) {
+	// The source is only read: it may sit anywhere on a local drive, while the
+	// install roots stay inside the profile. checkCatalogCopy and os.OpenRoot
+	// keep the copy from leaving the folder plus SKILL.md.
+	if !filepath.IsAbs(folder) || !catalogNameOK(name) || !platformImportSource(folder) {
 		return nil, errSkillNotEntry
 	}
 	folder = resolvePath(folder)
