@@ -4,7 +4,7 @@
 
 **A macOS / Windows cleaner that shows how much space AI and developer tools take, and lets you get it back.**
 
-Free and open source (MIT) · a single native Go binary, installer about 5 MB · no administrator rights · no account, no telemetry · every item is listed before anything is deleted, and you can stop at any time
+Free and open source (MIT) · a single native Go binary, installer about 6 MB · no administrator rights · no account, no telemetry · every item is listed before anything is deleted, and you can stop at any time
 
 [![Release](https://img.shields.io/github/v/release/echoVic/cleanzo?label=release&color=2ea043)](https://github.com/echoVic/cleanzo/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -28,13 +28,15 @@ Or download from [Releases](https://github.com/echoVic/cleanzo/releases):
 
 ## Features
 
-- **Junk cleanup**: grouped into system junk, app caches, browser caches, update leftovers, developer tools, items that need confirmation, and custom folders. Expand each item and stop at any time. Regenerable caches are deleted; your own files only go to the Trash. Name an amount to free up (say 20 GB) and it selects just enough rows; the confirmation says what brings each row back; a row cleaned before says how many days ago and whether it grew back.
-- **AI and developer tools**: sessions and caches from Claude Code, Codex and TRAE, local models for Ollama, HuggingFace and LM Studio, and caches from npm, pnpm, Bun, uv, pip, Cargo, Go and Xcode. Models are unchecked by default.
-- **Claude Code's Running tab and agent worktrees** (macOS): lists open sessions and the processes closed sessions left running (dev servers and the like, with their ports), each ended by hand after a confirmation; worktrees that Claude Code and Codex made in your repositories can be moved to the Trash whole, with the branch left in the repository, uncommitted changes called out, and worktrees in use left unselectable.
+- **Junk cleanup**: grouped into system junk, app caches, browser caches, update leftovers, developer tools, items that need confirmation, and custom folders. Expand each item and stop at any time. Regenerable caches are deleted; your own files only go to the Trash. Name an amount to free up (say 20 GB) and it selects just enough rows; the confirmation says what brings each row back; a row cleaned before says how many days ago and whether it grew back. It also covers Docker/Podman build caches, Xcode simulator runtimes, and Windows Scoop/WinGet caches.
+- **AI and developer tools**: sessions and caches from Claude Code, Codex, TRAE, ZCode, OpenCode and Antigravity CLI; local models for Ollama, Hugging Face, LM Studio, llama.cpp, Jan and ComfyUI (plus custom model folders); and caches from npm, pnpm, Bun, uv, pip, Cargo, Go and Xcode. Models are unchecked by default.
+- **Claude Code's Running tab and agent worktrees** (macOS): lists open sessions and the processes closed sessions left running (dev servers and the like, with their ports), each ended by hand after a confirmation; worktrees that Claude Code, Codex, ZCode and OpenCode made in your repositories can be moved to the Trash whole, with the branch left in the repository, uncommitted changes called out, and worktrees in use left unselectable. The Running tab can filter by all, MCP or leftover processes.
 - **Space and files**: disk usage and the largest folders, which can be expanded and moved to the Trash; large-file scans by size and groups of similar photos.
 - **Apps**: one list with version, size, last opened and seven-day growth; update checks through the App Store, Homebrew, Sparkle and electron-updater, plus uninstalling and finding leftovers. On macOS, uninstalling keeps app data by default. Removing the data and ejecting a matching installer disk are separate options.
-- **System status and processes** (macOS): chip, memory, disk, network, battery and thermal readings; processes are merged by app so you can see what is using CPU and memory; the menu bar can show CPU, memory, network and more. When the disk is nearly full, the status page says how much in caches and logs is safe to clean and cleans it there, after listing it for you to confirm.
+- **System status and processes** (macOS): chip, memory, disk, network, battery and thermal readings; processes are merged by app so you can see what is using CPU and memory; the menu bar can show CPU, memory, network and more. When the disk is nearly full, the status page says how much in caches and logs is safe to clean and cleans it there, after listing it for you to confirm. The System Data card breaks it down by containers and VM images, Xcode, AI tools and local models, app caches, app support, swap and local Time Machine snapshots; snapshot rows include the thinning command.
+- **Keep Awake** (macOS / Windows): keep the system from sleeping for 1, 2 or 4 hours or indefinitely, from the menu bar or Settings; the remaining time is shown and it resumes automatically when the time is up.
 - **Skills**: collects skill folders from `~/.agents`, Claude Code, Codex, Gemini CLI, OpenCode and others, and marks broken symlinks, duplicates and diverged copies.
+- **CLI and MCP**: a headless CLI with `status`, `scan`, `ai scan`, `ai running`, `clean`, `mcp` and `version`; `clean` is a dry run unless confirmed and only cleans safe items; `cleanzo mcp` starts a stdio MCP server, and the repository ships a Cleanzo agent skill.
 - **Chinese and English interfaces** that can follow the system; light, dark and system appearance.
 
 ## Safety

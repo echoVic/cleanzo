@@ -4,7 +4,7 @@
 
 **看得懂 AI 和开发工具吃了多少空间，删了还能拿回来的 macOS / Windows 清理器。**
 
-免费开源（MIT）· 原生 Go 单二进制，安装包约 5 MB · 不需要管理员权限 · 没有账号、没有遥测 · 清理前列出每一类，随时可以停
+免费开源（MIT）· 原生 Go 单二进制，安装包约 6 MB · 不需要管理员权限 · 没有账号、没有遥测 · 清理前列出每一类，随时可以停
 
 [![Release](https://img.shields.io/github/v/release/echoVic/cleanzo?label=release&color=2ea043)](https://github.com/echoVic/cleanzo/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -28,13 +28,15 @@ brew install --cask echoVic/tap/cleanzo
 
 ## 功能
 
-- **垃圾清理**：按系统垃圾、应用缓存、浏览器缓存、更新残留、开发工具、需要确认和自定义目录分组，可以逐项展开、随时停止。可再生的缓存直接删除，你自己的文件只移进废纸篓。可以按要腾出的空间（比如 20 GB）自动勾上刚好够的那些行；确认框写明每一行清掉以后靠什么回来；清过的行会写上次是几天前清的、是不是又长回来了。
-- **AI 与开发工具**：Claude Code、Codex、TRAE 的会话和缓存，Ollama、HuggingFace、LM Studio 的本地模型，以及 npm、pnpm、Bun、uv、pip、Cargo、Go、Xcode 等缓存。模型默认不勾选。
-- **Claude Code 的「运行中」和 agent worktree**（macOS）：列出开着的会话和已关闭的会话留下的进程（开发服务器这类，带端口），逐个确认后手动结束；Claude Code 和 Codex 在仓库里建的 worktree 可以整个移进废纸篓，分支留在仓库里，带着没提交改动的会写明，在用的不能勾选。
+- **垃圾清理**：按系统垃圾、应用缓存、浏览器缓存、更新残留、开发工具、需要确认和自定义目录分组，可以逐项展开、随时停止。可再生的缓存直接删除，你自己的文件只移进废纸篓。可以按要腾出的空间（比如 20 GB）自动勾上刚好够的那些行；确认框写明每一行清掉以后靠什么回来；清过的行会写上次是几天前清的、是不是又长回来了。还覆盖 Docker/Podman 构建缓存、Xcode 模拟器运行时，以及 Windows 的 Scoop/WinGet 缓存。
+- **AI 与开发工具**：Claude Code、Codex、TRAE、ZCode、OpenCode、Antigravity CLI 的会话和缓存，Ollama、Hugging Face、LM Studio、llama.cpp、Jan、ComfyUI 的本地模型（也支持自定义模型目录），以及 npm、pnpm、Bun、uv、pip、Cargo、Go、Xcode 等缓存。模型默认不勾选。
+- **Claude Code 的「运行中」和 agent worktree**（macOS）：列出开着的会话和已关闭的会话留下的进程（开发服务器这类，带端口），逐个确认后手动结束；Claude Code、Codex、ZCode 和 OpenCode 在仓库里建的 worktree 可以整个移进废纸篓，分支留在仓库里，带着没提交改动的会写明，在用的不能勾选。运行中面板可以按全部、MCP 或残留进程筛选。
 - **空间与文件**：磁盘用量和占最大空间的目录，可以展开、勾选后移入废纸篓；另有按大小扫描的大文件和相似照片分组。
 - **应用**：一个列表看版本、占用、上次打开和 7 天增长；支持 App Store、Homebrew、Sparkle、electron-updater 的更新检查，也能卸载应用、找出残留。macOS 上默认只卸载应用本体，数据可另行勾选。匹配到挂载的安装盘时，也可以一并推出。
-- **系统状态与进程**（macOS）：芯片、内存、磁盘、网络、电池和散热读数；进程按 App 合并，看清谁在吃 CPU 和内存；菜单栏可以放 CPU、内存、网络等读数。磁盘快满时，状态页会写明有多少缓存和日志可以放心清，列出清单确认后就地清掉。
+- **系统状态与进程**（macOS）：芯片、内存、磁盘、网络、电池和散热读数；进程按 App 合并，看清谁在吃 CPU 和内存；菜单栏可以放 CPU、内存、网络等读数。磁盘快满时，状态页会写明有多少缓存和日志可以放心清，列出清单确认后就地清掉。系统数据会按容器与虚拟机镜像、Xcode、AI 工具与本地模型、应用缓存、应用支持与容器、交换文件和本地时间机器快照拆开；快照项给出精简命令。
+- **保持清醒**（macOS / Windows）：从菜单栏或设置页临时阻止系统睡眠，可选 1、2、4 小时或一直保持；生效时显示剩余时间，到点自动恢复。
 - **技能**：汇总 `~/.agents`、Claude Code、Codex、Gemini CLI、OpenCode 等工具的技能目录，标出失效软链、重复和已分叉的副本。
+- **命令行与 MCP**：无界面 CLI 提供 `status`、`scan`、`ai scan`、`ai running`、`clean`、`mcp`、`version`；`clean` 默认 dry-run，只清理安全项；`cleanzo mcp` 启动 stdio MCP server，仓库里附带 Cleanzo agent skill。
 - **中英文界面**，可跟随系统；外观支持浅色、深色和跟随系统。
 
 ## 安全
