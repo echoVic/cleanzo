@@ -1,7 +1,7 @@
 import * as React from "react";
 import { RefreshCw } from "lucide-react";
 import type { SystemDataBucket, SystemDataSummary } from "../../mygo";
-import { errText, toast } from "../../shared";
+import { copyText, errText, toast } from "../../shared";
 import { Button } from "../../ui/components/button";
 import { Collapse } from "../../ui/motion/Collapse";
 import type { DictKey, useT } from "../../ui/i18n-react";
@@ -77,12 +77,10 @@ export function SystemDataCard({ summary, loading, error, onRefresh, onClean, on
       copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
       toast(t("status.sysdata.copied"));
     };
-    const clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
-    if (clip?.writeText) {
-      void clip.writeText(SNAPSHOT_CMD).then(done, () => toast(t("status.error"), "err"));
-      return;
-    }
-    done();
+    void copyText(SNAPSHOT_CMD).then((ok) => {
+      if (ok) done();
+      else toast(t("status.error"), "err");
+    });
   };
 
   // 计算顶部概览堆叠条的百分比段（仅统计有字节占比的桶）。

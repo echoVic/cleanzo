@@ -136,6 +136,7 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
   const request = React.useRef(false);
   const mounted = React.useRef(false);
   const readAbortRef = React.useRef<AbortController | null>(null);
+  const readSeq = React.useRef(0);
 
   React.useEffect(() => {
     mounted.current = true;
@@ -151,17 +152,28 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
     };
   }, [folder, words]);
 
-  async function run(action: () => Promise<void>, signal?: AbortSignal) {
-    if (request.current) return;
-    request.current = true;
+  /**
+   * 写操作（安装/绑定/选文件）同一时间只跑一个；浏览/搜索是可被新请求顶掉的读操作，
+   * 旧读请求的收尾不能清掉新请求的 pending 或错误。
+   */
+  async function run(action: () => Promise<void>, signal?: AbortSignal, read = false) {
+    if (!read && request.current) return;
+    // 正在写的时候不开始新的读取；控件本身也会禁用，这里只是兜底。
+    if (read && request.current) return;
+    const readId = read ? ++readSeq.current : 0;
+    if (!read) request.current = true;
     setPending(true);
     setError("");
     setNotice("");
     try { await action(); }
-    catch (err) { if (!isAbortError(err, signal) && mounted.current) setError(catalogError(err, words)); }
+    catch (err) {
+      if (isAbortError(err, signal) || !mounted.current) return;
+      if (read && readId !== readSeq.current) return;
+      setError(catalogError(err, words));
+    }
     finally {
-      request.current = false;
-      if (mounted.current) setPending(false);
+      if (!read) request.current = false;
+      if ((!read || readId === readSeq.current) && mounted.current) setPending(false);
     }
   }
 
@@ -178,7 +190,7 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
       const matching = nameHint ? found.filter((item) => item.name.toLowerCase() === nameHint.toLowerCase()) : [];
       setRepos(matching.length ? [...matching, ...found.filter((item) => !matching.includes(item))] : found);
       setSelected(matching.length === 1 ? matching[0]! : !nameHint && found.length === 1 ? found[0]! : null);
-    }, ac.signal).finally(() => {
+    }, ac.signal, true).finally(() => {
       if (readAbortRef.current === ac) readAbortRef.current = null;
     });
   }
@@ -191,7 +203,7 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
     void run(async () => {
       const found = await skillCatalogApi.discover(query, ac.signal);
       if (!ac.signal.aborted && mounted.current) setDiscovered(found);
-    }, ac.signal).finally(() => {
+    }, ac.signal, true).finally(() => {
       if (readAbortRef.current === ac) readAbortRef.current = null;
     });
   }

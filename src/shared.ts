@@ -126,6 +126,41 @@ function focusNextAfter(rowEl: Element | null) {
   (next ?? list[0])?.focus({ preventScroll: true });
 }
 
+/**
+ * 复制文本：优先 Clipboard API；WKWebView 或非安全上下文没有它时，退回
+ * textarea + execCommand，避免提示“已复制”但实际没有复制。
+ */
+async function copyText(text: string): Promise<boolean> {
+  let clip: Clipboard | undefined;
+  try {
+    clip = typeof navigator !== "undefined" ? navigator.clipboard : undefined;
+  } catch {
+    clip = undefined;
+  }
+  if (clip?.writeText) {
+    try { await clip.writeText(text); return true; } catch { /* 退回 DOM 复制 */ }
+  }
+  if (typeof document === "undefined" || typeof document.execCommand !== "function" || !document.body) return false;
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.readOnly = true;
+  area.setAttribute("aria-hidden", "true");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "0";
+  area.style.opacity = "0";
+  area.style.pointerEvents = "none";
+  document.body.appendChild(area);
+  area.select();
+  area.setSelectionRange(0, area.value.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  area.remove();
+  try { previous?.focus({ preventScroll: true }); } catch { /* 原焦点已不可聚焦 */ }
+  return ok;
+}
+
 // 用到时才查侧栏，模块本身不碰 DOM：各页的 format.ts 经这里取 human，可以直接单测。
 function setNavBusy(view: View, on: boolean) {
   const items = Array.from(document.querySelectorAll<HTMLButtonElement>(".nav-item"));
@@ -135,5 +170,5 @@ function setNavBusy(view: View, on: boolean) {
 const VIEWS = ["clean", "status", "process", "aitools", "aispace", "skills", "fullscan", "large", "photos", "apps", "settings"] as const;
 type View = (typeof VIEWS)[number];
 
-export { $, errText, human, fmtDate, displayPath, baseName, toast, setNavBusy, focusNextAfter, VIEWS };
+export { $, errText, human, fmtDate, displayPath, baseName, toast, copyText, setNavBusy, focusNextAfter, VIEWS };
 export type { View };
