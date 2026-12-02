@@ -56,7 +56,7 @@ test("clean tour uses scan controls in both phases and rejects a caught scan err
   }
 });
 
-test("AI space tour scans from the idle and the scanned page, waits for the scan and rejects a caught scan error", async () => {
+test("AI space tour scans only from the idle page, waits for the results and rejects a caught scan error", async () => {
   for (const failed of [false, true]) {
     const win = new EventTarget() as EventTarget & { __cleanzoSmoke: { visit(view: string): Promise<boolean> } };
     type Phase = "idle" | "scanning" | "scanned" | "failed";
@@ -68,12 +68,9 @@ test("AI space tour scans from the idle and the scanned page, waits for the scan
       const b = { isConnected: true, disabled: false, click() { b.isConnected = false; phase = "scanning"; polls = 0; scans++; } };
       return b;
     };
-    let scan = button();
+    const scan = button();
     const settle = () => {
-      if (phase === "scanning" && ++polls > 3) {
-        phase = failed ? "failed" : "scanned";
-        scan = button();
-      }
+      if (phase === "scanning" && ++polls > 3) phase = failed ? "failed" : "scanned";
     };
     const nav = { click() {}, classList: { contains: () => false } };
     const root = {
@@ -82,8 +79,10 @@ test("AI space tour scans from the idle and the scanned page, waits for the scan
       querySelector(selector: string) {
         settle();
         if (selector === ".cz-react") return {};
-        if (selector === ".head-actions button") return phase === "scanned" ? scan : null;
-        if (selector === "button") return phase === "idle" || phase === "scanned" ? scan : null;
+        // 扫描按钮只在空态出现；页头的「空间 / MCP」标签不参与。
+        if (selector === '[data-action="scan"]') return phase === "idle" ? scan : null;
+        // 结果页有筛选条，扫描中只有转圈。
+        if (selector === ".cz-run-filter") return phase === "scanned" ? {} : null;
         if (selector === ".empty.err") return phase === "failed" ? { textContent: "Scan failed" } : null;
         throw Error(`unexpected selector: ${selector}`);
       },
@@ -98,7 +97,7 @@ test("AI space tour scans from the idle and the scanned page, waits for the scan
       expect(phase).toBe("scanned");
       expect(await win.__cleanzoSmoke.visit("aispace")).toBe(true);
       expect(phase).toBe("scanned");
-      expect(scans).toBe(2);
+      expect(scans).toBe(1);
     }
   }
 });

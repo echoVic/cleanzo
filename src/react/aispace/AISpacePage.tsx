@@ -304,7 +304,7 @@ function SpaceOverview({ focus }: { focus?: AISpaceFocus }) {
           <Card className="flex flex-col items-center px-6 py-16 text-center">
             <div className="text-[15px] font-semibold">{t("aispace.idle.label")}</div>
             <p className="mt-2 max-w-[520px] text-[13px] text-muted">{t("aispace.idle.guide")}</p>
-            <Button className="mt-5" onClick={() => void scan()}>{t("ai.idle.cta")}</Button>
+            <Button className="mt-5" data-action="scan" onClick={() => void scan()}>{t("ai.idle.cta")}</Button>
             <p className="mt-4 text-xs text-muted">{t("aispace.idle.safety")}</p>
           </Card>
         )}
