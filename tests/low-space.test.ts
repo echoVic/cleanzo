@@ -273,3 +273,23 @@ test("a notice taken off the page while it cleans no longer asks to stay", async
     expect(holds.at(-1)).toBe(false);
   } finally { env.restore(); }
 });
+
+test("leaving while measuring safe space aborts its AbortSignal", async () => {
+  const env = changes();
+  try {
+    forgetSafeSpace();
+    let captured: AbortSignal | undefined;
+    env.assign(statusApi, {
+      safeSpace: (signal?: AbortSignal) => {
+        captured = signal;
+        return new Promise<SafeSpace>(() => {});
+      },
+    });
+    const h = env.page(LowSpaceNotice, { free: 15 * GB, active: true, onGoClean: () => {} });
+    await h.settle();
+    expect(captured?.aborted).toBe(false);
+    h.setProps({ active: false });
+    await h.settle();
+    expect(captured?.aborted).toBe(true);
+  } finally { env.restore(); }
+});

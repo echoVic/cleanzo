@@ -1,4 +1,4 @@
-import type { Runtime, Channel } from "mygo-runtime";
+import type { CallOptions, Channel, Runtime, Source } from "mygo-runtime";
 import type {
   Cleaner, LanguageSettings, ThemeSettings, AppInfo, AppUpdate, AwakeState, BigItem, CleanResult, DirItem,
   DiskStat, JunkItem, JunkCleanEvent, LargeFile, OrphanItem, PhotoCluster, PhotoItem, Settings, CleanRecord,
@@ -40,6 +40,16 @@ class MockChannel<V> implements AsyncIterable<V> {
       },
       return: () => { this.close(); return Promise.resolve({ value: undefined as never, done: true }); },
     };
+  }
+}
+
+class MockSource<V> implements Source<V> {
+  closed = false;
+  async send(_value: V): Promise<void> {
+    if (this.closed) throw new Error("mygo: source closed");
+  }
+  close(): void {
+    this.closed = true;
   }
 }
 
@@ -858,10 +868,11 @@ function createRuntime(): Runtime {
   };
 
   // 绑定签名直接取生成代码；方法名、参数顺序、返回数据都由 TypeScript 核对。
-  type Bindings = { [K in keyof typeof Cleaner as `Cleaner.${Capitalize<K>}`]: (typeof Cleaner)[K] }
-    & { "LanguageSettings.SetLanguage": typeof LanguageSettings.setLanguage }
-    & { "ThemeSettings.GetTheme": typeof ThemeSettings.getTheme }
-    & { "ThemeSettings.SetTheme": typeof ThemeSettings.setTheme };
+  type HandlerOf<F> = F extends (...args: infer A) => infer R ? (...args: A) => R : never;
+  type Bindings = { [K in keyof typeof Cleaner as `Cleaner.${Capitalize<K>}`]: HandlerOf<(typeof Cleaner)[K]> }
+    & { "LanguageSettings.SetLanguage": HandlerOf<typeof LanguageSettings.setLanguage> }
+    & { "ThemeSettings.GetTheme": HandlerOf<typeof ThemeSettings.getTheme> }
+    & { "ThemeSettings.SetTheme": HandlerOf<typeof ThemeSettings.setTheme> };
   const handlers = {
     "Cleaner.Info": async () => info,
     "Cleaner.MachineInfo": async () => machineInfo,
@@ -1158,20 +1169,55 @@ function createRuntime(): Runtime {
     },
   } satisfies Bindings;
 
+  const closeChannels = (args: unknown[]) => {
+    for (const arg of args) {
+      if (arg instanceof MockChannel) arg.close();
+    }
+  };
+  const abortError = (signal: AbortSignal) => signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+  const callWith = async <T>(method: string, args: unknown[], options?: CallOptions): Promise<T> => {
+    const signal = options?.signal;
+    if (signal?.aborted) {
+      closeChannels(args);
+      throw abortError(signal);
+    }
+    if (!Object.hasOwn(handlers, method)) throw new Error(`mock: ${method} not implemented`);
+    const handler = handlers[method as keyof typeof handlers] as (...args: unknown[]) => Promise<unknown>;
+    const pending = handler(...args).then((result) => structuredClone(result) as T);
+    if (!signal) return pending;
+    return await new Promise<T>((resolve, reject) => {
+      const onAbort = () => {
+        closeChannels(args);
+        reject(abortError(signal));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      pending.then(
+        (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+        (err) => { signal.removeEventListener("abort", onAbort); reject(err); },
+      );
+    });
+  };
+
   return {
-    async call<T>(method: string, ...args: unknown[]): Promise<T> {
-      if (!Object.hasOwn(handlers, method)) throw new Error(`mock: ${method} not implemented`);
-      const handler = handlers[method as keyof typeof handlers] as (...args: unknown[]) => Promise<unknown>;
-      return structuredClone(await handler(...args)) as T;
+    call<T>(method: string, ...args: unknown[]): Promise<T> {
+      return callWith<T>(method, args);
     },
+    callWith,
     channel: <T>(onmessage?: (value: T) => void) => new MockChannel<T>(onmessage),
+    source: <T>() => new MockSource<T>(),
     on: () => () => {}, once: () => () => {}, platform: "darwin", windowId: 1, version: "mock", locale: mockLocale, dir: "ltr",
     // mygo 0.8: the runtime tells whether the hosting window is drawn active.
     windowActive: true,
     preferences: { accent: null, reduceMotion: matchMedia("(prefers-reduced-motion: reduce)").matches, reduceTransparency: false, highContrast: false, textScale: 1 },
     window: {
       minimize: async () => {}, maximize: async () => {}, unmaximize: async () => {}, toggleMaximize: async () => {},
-      isMaximized: async () => false, toggleFullScreen: async () => {}, close: async () => {}, setTitle: async () => {},
+      isMaximized: async () => false, isMinimized: async () => false,
+      toggleFullScreen: async () => {}, setFullScreen: async () => {}, isFullScreen: async () => false,
+      close: async () => {}, setTitle: async () => {},
+      focus: async () => {}, isFocused: async () => true,
+      setSize: async () => {}, setPosition: async () => {}, center: async () => {},
+      setAlwaysOnTop: async () => {}, isAlwaysOnTop: async () => false,
+      getBounds: async () => ({ x: 0, y: 0, width: 1000, height: 700 }),
     },
   };
 }

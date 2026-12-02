@@ -684,7 +684,9 @@ func openMenuBarPanel(tray *mygo.Tray, item string) *mygo.Window {
 	w := mygo.NewFlyout(mygo.FlyoutOptions{
 		Tray: tray, Placement: mygo.PlacementBottom, Popover: true,
 		Focusable: true, Width: menuBarPanelWidth,
-		Height: int(menuBarPanelHeight(item)), Content: ui.View(p.view),
+		Height:          int(menuBarPanelHeight(item)),
+		BackgroundColor: "light-dark(#ffffff, #22252a)",
+		Content:         ui.View(p.view),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	p.update = func(fn func()) {

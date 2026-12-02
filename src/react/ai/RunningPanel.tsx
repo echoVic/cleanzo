@@ -3,6 +3,7 @@ import type { ClaudeLeft, ClaudeProc, ClaudeRunning, ClaudeSession } from "../..
 import { currentLang } from "../../i18n";
 import { baseName } from "../../platform";
 import { errText, toast } from "../../shared";
+import { isAbortError } from "../cancellable";
 import { Button } from "../../ui/components/button";
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -103,6 +104,7 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
   const again = React.useRef(false);
   const round = React.useRef(0);
   const timer = React.useRef<number | undefined>(undefined);
+  const abortRef = React.useRef<AbortController | null>(null);
   const load = React.useCallback(() => {
     if (!live.current || document.hidden) return;
     if (reading.current) { again.current = true; return; }
@@ -111,21 +113,29 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
     reading.current = true;
     again.current = false;
     const mine = round.current;
-    void runningApi.read().then((r) => {
-      if (mine !== round.current) return;
+    const ac = new AbortController();
+    abortRef.current = ac;
+    void runningApi.read(ac.signal).then((r) => {
+      if (ac.signal.aborted || mine !== round.current) return;
       setData(r);
       setFailed(false);
       countRef.current(badgeCount(r, r.at));
-    }, () => {
-      if (mine === round.current) setFailed(true);
+    }, (e) => {
+      if (mine === round.current && !isAbortError(e, ac.signal)) setFailed(true);
     }).finally(() => {
+      if (abortRef.current !== ac) return;
+      abortRef.current = null;
       reading.current = false;
       if (again.current) load();
       else if (live.current && !document.hidden) timer.current = window.setTimeout(load, RUNNING.refreshMs);
     });
   }, []);
-  /** 马上重新读：路上的那一份作废。 */
-  const reload = React.useCallback(() => { round.current++; load(); }, [load]);
+  /** 马上重新读：通知路上那一份取消，并等它收尾后再发起下一轮（每次只读一份）。 */
+  const reload = React.useCallback(() => {
+    round.current++;
+    abortRef.current?.abort();
+    load();
+  }, [load]);
 
   React.useEffect(() => {
     const onVis = () => setHidden(document.hidden);
@@ -141,7 +151,9 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
     load();
     return () => {
       live.current = false;
+      again.current = false;
       round.current++;
+      abortRef.current?.abort();
       window.clearTimeout(timer.current);
       timer.current = undefined;
     };

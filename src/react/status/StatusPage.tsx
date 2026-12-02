@@ -17,6 +17,7 @@ import { useIndicator } from "../../ui/motion/indicator";
 import { scrollBehavior } from "../../ui/motion/motion";
 import { Leave, usePresence } from "../../ui/motion/presence";
 import { errText, focusNextAfter, human, toast } from "../../shared";
+import { isAbortError } from "../cancellable";
 import { statusApi } from "./api";
 import { SystemDataCard } from "./SystemDataCard";
 import { aiSpaceApi } from "../aispace/api";
@@ -384,27 +385,36 @@ export function StatusPage({ active, goClean, goProcess, goAISpace }: StatusPage
   const [systemDataBusy, setSystemDataBusy] = React.useState(false);
   const [systemDataError, setSystemDataError] = React.useState<unknown>(null);
   const systemDataSeq = React.useRef(0);
+  const systemDataAbortRef = React.useRef<AbortController | null>(null);
   const loadSystemData = React.useCallback(async () => {
     if (isWindows()) return;
+    systemDataAbortRef.current?.abort();
+    const ac = new AbortController();
+    systemDataAbortRef.current = ac;
     const seq = ++systemDataSeq.current;
     setSystemDataBusy(true);
     setSystemDataError(null);
     try {
-      const s = await statusApi.systemData();
-      if (seq === systemDataSeq.current) {
-        setSystemData(s);
-        setSystemDataError(null);
-      }
+      const s = await statusApi.systemData(ac.signal);
+      if (ac.signal.aborted || seq !== systemDataSeq.current) return;
+      setSystemData(s);
+      setSystemDataError(null);
     } catch (e) {
       // 刷新失败时保留已有的上一次归因数据，由卡片内错误条提示并允许重试。
-      if (seq === systemDataSeq.current) setSystemDataError(e);
+      if (isAbortError(e, ac.signal) || seq !== systemDataSeq.current) return;
+      setSystemDataError(e);
     } finally {
+      if (systemDataAbortRef.current === ac) systemDataAbortRef.current = null;
       if (seq === systemDataSeq.current) setSystemDataBusy(false);
     }
   }, []);
   React.useEffect(() => {
     if (!active || isWindows()) return;
     void loadSystemData();
+    return () => {
+      systemDataAbortRef.current?.abort();
+      systemDataAbortRef.current = null;
+    };
   }, [active, loadSystemData]);
 
   // 每次进入读最近的增长提醒；读取失败不显示。

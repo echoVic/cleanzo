@@ -123,7 +123,8 @@ test("effectiveRemoved collapses nested removals", () => {
 /** 让桥接的 PhotoPreview 立刻回一张假图。 */
 function stubPreviews() {
   const saved = (globalThis as any).mygo;
-  (globalThis as any).mygo = { call: async (_method: string, path: string) => `data:${path}` };
+  const call = async (_method: string, path: string) => `data:${path}`;
+  (globalThis as any).mygo = { call, callWith: (m: string, args: unknown[]) => call(m, args[0] as string) };
   return () => { (globalThis as any).mygo = saved; };
 }
 
@@ -152,7 +153,8 @@ test("trashed photos leave the preview cache, and a load still in flight does no
   const api = await import("../src/react/photos/api");
   const saved = (globalThis as any).mygo;
   let late!: (data: string) => void;
-  (globalThis as any).mygo = { call: (_m: string, path: string) => path === "/p/late.jpg" ? new Promise((yes) => { late = yes; }) : Promise.resolve(`data:${path}`) };
+  const call = (_m: string, path: string) => path === "/p/late.jpg" ? new Promise((yes) => { late = yes; }) : Promise.resolve(`data:${path}`);
+  (globalThis as any).mygo = { call, callWith: (m: string, args: unknown[]) => call(m, args[0] as string) };
   try {
     api.clearPreviewCache();
     await api.loadPhotoPreview("/p/a.jpg");

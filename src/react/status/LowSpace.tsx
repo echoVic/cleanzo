@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { SafeSpace } from "../../mygo";
 import { errText, toast } from "../../shared";
+import { isAbortError } from "../cancellable";
 import { Button } from "../../ui/components/button";
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -60,12 +61,16 @@ export function LowSpaceNotice({ free, active, onGoClean, onHold }: {
       if (stateRef.current.kind === "idle") setState({ kind: "ready", space: measured.space });
       return;
     }
-    let live = true;
-    statusApi.safeSpace().then((space) => {
+    const ac = new AbortController();
+    statusApi.safeSpace(ac.signal).then((space) => {
+      if (ac.signal.aborted) return;
       measured = { space, when: lowSpaceClock.now() };
-      if (live && stateRef.current.kind !== "cleaning") setState({ kind: "ready", space });
-    }, () => { /* 量不出来：留着原来那一句 */ });
-    return () => { live = false; };
+      if (stateRef.current.kind !== "cleaning") setState({ kind: "ready", space });
+    }, (e) => {
+      if (isAbortError(e, ac.signal)) return;
+      /* 量不出来：留着原来那一句 */
+    });
+    return () => ac.abort();
   }, [active]);
 
   /** 清掉确认框里列着的那些行。 */

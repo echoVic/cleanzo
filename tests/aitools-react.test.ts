@@ -114,9 +114,10 @@ async function aiPage(env: Changes, scans: (() => Promise<AIScanResult>)[], cras
   forgetCrashDumps();
   const cleaned: { tool: string; part: string; groups: string[] }[][] = [];
   let crashReads = 0;
+  const mockCrash = Object.assign(async () => crash[Math.min(crashReads++, crash.length - 1)]!, { with: () => mockCrash });
   env.spy(aiApi, "scanTool").mockImplementation(() => (scans.shift() ?? (() => Promise.reject(new Error("no scan"))))());
   env.spy(aiApi, "clean").mockImplementation(async (sel) => { cleaned.push(sel); return { freed: 100, parts: [] }; });
-  env.spy(Cleaner, "crashDumps").mockImplementation(async () => crash[Math.min(crashReads++, crash.length - 1)]!);
+  env.spy(Cleaner, "crashDumps").mockImplementation(mockCrash);
   const page = env.page(AIToolPage, { toolId: "codex", toolName: "Codex", visit: 1, active: true, request: { tab: null, nonce: 0 } });
   return {
     page, cleaned, forgetCrashDumps,
@@ -455,8 +456,9 @@ async function toolPage(env: Changes, o: {
   const { Cleaner } = await import("../src/mygo");
   const scans = o.scans ?? [];
   let scanCalls = 0;
+  const mockCrash = Object.assign(async () => dumps(0), { with: () => mockCrash });
   env.spy(aiApi, "scanTool").mockImplementation(() => { scanCalls++; return (scans.shift() ?? (() => Promise.reject(new Error("no scan"))))(); });
-  env.spy(Cleaner, "crashDumps").mockImplementation(async () => dumps(0));
+  env.spy(Cleaner, "crashDumps").mockImplementation(mockCrash);
   const summary = env.spy(runningApi, "summary").mockImplementation(o.summary ?? (async () => ({ idle: 0, left: 0, rows: [] })));
   const toolId = o.toolId ?? "claude";
   const page = env.page(AIToolPage, { toolId, toolName: toolId === "claude" ? "Claude Code" : "Codex", visit: 1, active: true, request: o.request ?? { tab: null, nonce: 0 } });
@@ -976,4 +978,31 @@ test("partitionAITools promotes recently used tools and folds overflow beyond 4 
     primary: ["codex", "claude"],
     overflow: [],
   });
+});
+
+test("AIToolPage aborts an in-flight scanTool signal cleanly on unmount", async () => {
+  const { changes } = await import("./page-harness");
+  const { AIToolPage } = await import("../src/react/ai/AIToolPage");
+  const { aiApi } = await import("../src/react/ai/api");
+  const { Cleaner } = await import("../src/mygo");
+  const env = changes();
+  try {
+    let captured: AbortSignal | undefined;
+    let rejectScan!: (err: unknown) => void;
+    env.spy(aiApi, "scanTool").mockImplementation((_id, signal) => {
+      captured = signal;
+      return new Promise((_, reject) => { rejectScan = reject; });
+    });
+    const mockCrash = Object.assign(async () => dumps(0), { with: () => mockCrash });
+    env.spy(Cleaner, "crashDumps").mockImplementation(mockCrash);
+    const page = env.page(AIToolPage, { toolId: "codex", toolName: "Codex", visit: 1, active: true, request: { tab: null, nonce: 0 } });
+    await page.settle();
+    page.find((el) => typeof el.props.onCta === "function")!.props.onCta();
+    await page.settle();
+    expect(captured?.aborted).toBe(false);
+    page.close();
+    expect(captured?.aborted).toBe(true);
+    rejectScan(new DOMException("aborted", "AbortError"));
+    await Promise.resolve();
+  } finally { env.restore(); }
 });

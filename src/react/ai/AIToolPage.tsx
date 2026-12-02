@@ -14,6 +14,7 @@ import { useT, type DictKey } from "../../ui/i18n-react";
 import { useIndicator } from "../../ui/motion/indicator";
 import { isWindows } from "../../platform";
 import { errText, toast } from "../../shared";
+import { isAbortError } from "../cancellable";
 import { human } from "./format";
 import { offered, isSessions, groupSelectable, blockedByRun, canPick, worktreeSeen, type WindowDays } from "./types";
 import { PartRow } from "./PartRow";
@@ -133,12 +134,22 @@ export function AIToolPage({ toolId, toolName, visit, active, request }: AIToolP
   };
   const chosenTotal = parts.reduce((n, p) => n + chosenSize(p), 0);
 
+  const scanAbortRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
+  }, [toolId]);
+
   /** 扫描并换上新列表；失败时显示错误并返回 false。 */
   const scan = React.useCallback(async (): Promise<boolean> => {
+    scanAbortRef.current?.abort();
+    const ac = new AbortController();
+    scanAbortRef.current = ac;
     setPhase("scanning"); setError(null); setLastClean(null);
     readCrash();
     try {
-      const res = await aiApi.scanTool(toolId);
+      const res = await aiApi.scanTool(toolId, ac.signal);
+      if (ac.signal.aborted) return false;
       const s = res.tools[0];
       if (!s) throw new Error("empty");
       setTool(s); setScannedAt(res.scannedAt);
@@ -163,9 +174,15 @@ export function AIToolPage({ toolId, toolName, visit, active, request }: AIToolP
       setPhase("scanned");
       return true;
     } catch (e) {
+      if (isAbortError(e, ac.signal)) {
+        if (scanAbortRef.current === ac) setPhase("idle");
+        return false;
+      }
       setError(e instanceof Error ? e.message : String(e));
       setPhase("idle");
       return false;
+    } finally {
+      if (scanAbortRef.current === ac) scanAbortRef.current = null;
     }
   }, [toolId, readCrash]);
 

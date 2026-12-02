@@ -1,6 +1,7 @@
 import { Channel } from "mygo-runtime";
 import { Cleaner } from "../../mygo";
 import type { DiskStat, FullScanEvent } from "../../mygo";
+import { callWithSignal } from "../cancellable";
 
 /** 全盘扫描页用到的全部 Cleaner 调用集中在此，组件不直接碰桥。 */
 export const fullscanApi = {
@@ -12,8 +13,8 @@ export const fullscanApi = {
   },
   /** 磁盘容量（不依赖目录扫描）。 */
   disk: (): Promise<DiskStat> => Cleaner.disk(),
-  dirChildren: (path: string) => Cleaner.dirChildren(path),
-  dirSize: (path: string) => Cleaner.dirSize(path),
+  dirChildren: (path: string, signal?: AbortSignal) => callWithSignal(Cleaner.dirChildren, signal, path),
+  dirSize: (path: string, signal?: AbortSignal) => callWithSignal(Cleaner.dirSize, signal, path),
   trashPath: (path: string) => Cleaner.trashPath(path),
   cleanPaths: (paths: string[]) => Cleaner.cleanPaths(paths),
   reveal: (path: string) => Cleaner.revealInFinder(path),

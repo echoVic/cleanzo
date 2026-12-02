@@ -1,6 +1,7 @@
 import { Channel } from "mygo-runtime";
 import { Cleaner } from "../../mygo";
 import type { AppInfo, AppUpdate, AppUpgradeResult, GrowthSummary, GrowthState, OrphanItem, UninstallDetail, UninstallResult } from "../../mygo";
+import { callWithSignal } from "../cancellable";
 
 /** 应用页用到的全部 Cleaner 调用集中在此，组件不直接碰桥。 */
 export const appsApi = {
@@ -24,8 +25,8 @@ export const appsApi = {
   forceQuitApp: (path: string): Promise<boolean> => Cleaner.forceQuitApp(path),
   growthSummary: (): Promise<GrowthSummary> => Cleaner.growthSummary(),
   growthState: (): Promise<GrowthState> => Cleaner.growthState(),
-  dirChildren: (path: string) => Cleaner.dirChildren(path),
-  dirSize: (path: string) => Cleaner.dirSize(path),
+  dirChildren: (path: string, signal?: AbortSignal) => callWithSignal(Cleaner.dirChildren, signal, path),
+  dirSize: (path: string, signal?: AbortSignal) => callWithSignal(Cleaner.dirSize, signal, path),
   trashPath: (path: string) => Cleaner.trashPath(path),
   cleanPaths: (paths: string[]) => Cleaner.cleanPaths(paths),
   reveal: (path: string) => Cleaner.revealInFinder(path),

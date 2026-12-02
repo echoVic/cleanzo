@@ -6,6 +6,7 @@ import {
   type SkillDiscoveryEntry, type SkillOrigin, type SkillRoot, type SkillUpdate,
 } from "../../mygo";
 import { errText } from "../../shared";
+import { callWithSignal, isAbortError } from "../cancellable";
 import { Button } from "../../ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../ui/components/dialog";
 import { useT } from "../../ui/i18n-react";
@@ -57,8 +58,8 @@ const text = {
 
 export const skillCatalogApi = {
   targets: (): Promise<SkillRoot[]> => Cleaner.listSkillInstallTargets(),
-  browse: (repo: string, ref: string, subdirectory: string): Promise<SkillCatalogEntry[]> => Cleaner.browseSkillRepository(repo, ref, subdirectory),
-  discover: (query: string): Promise<SkillDiscoveryEntry[]> => Cleaner.searchSkillCatalog(query),
+  browse: (repo: string, ref: string, subdirectory: string, signal?: AbortSignal): Promise<SkillCatalogEntry[]> => callWithSignal(Cleaner.browseSkillRepository, signal, repo, ref, subdirectory),
+  discover: (query: string, signal?: AbortSignal): Promise<SkillDiscoveryEntry[]> => callWithSignal(Cleaner.searchSkillCatalog, signal, query),
   install: (origin: SkillOrigin, tools: string[]): Promise<SkillCatalogInstallResult[]> => Cleaner.installCatalogSkill(origin, tools),
   bind: (folder: string, origin: SkillOrigin): Promise<SkillUpdate> => Cleaner.bindCatalogSkillSource(folder, origin),
   pick: (): Promise<string> => Cleaner.pickFolder(),
@@ -134,6 +135,7 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
   const [pending, setPending] = React.useState(false);
   const request = React.useRef(false);
   const mounted = React.useRef(false);
+  const readAbortRef = React.useRef<AbortController | null>(null);
 
   React.useEffect(() => {
     mounted.current = true;
@@ -142,17 +144,21 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
         if (mounted.current) setError(catalogError(err, words));
       });
     }
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      readAbortRef.current?.abort();
+      readAbortRef.current = null;
+    };
   }, [folder, words]);
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, signal?: AbortSignal) {
     if (request.current) return;
     request.current = true;
     setPending(true);
     setError("");
     setNotice("");
     try { await action(); }
-    catch (err) { if (mounted.current) setError(catalogError(err, words)); }
+    catch (err) { if (!isAbortError(err, signal) && mounted.current) setError(catalogError(err, words)); }
     finally {
       request.current = false;
       if (mounted.current) setPending(false);
@@ -163,20 +169,30 @@ function SkillCatalogDialog({ folder, onClose, onChanged }: SkillCatalogPanelPro
     setRepos(null);
     setSelected(null);
     setResults(null);
+    readAbortRef.current?.abort();
+    const ac = new AbortController();
+    readAbortRef.current = ac;
     void run(async () => {
-      const found = await skillCatalogApi.browse(repoName, branch, directory);
-      if (!mounted.current) return;
+      const found = await skillCatalogApi.browse(repoName, branch, directory, ac.signal);
+      if (ac.signal.aborted || !mounted.current) return;
       const matching = nameHint ? found.filter((item) => item.name.toLowerCase() === nameHint.toLowerCase()) : [];
       setRepos(matching.length ? [...matching, ...found.filter((item) => !matching.includes(item))] : found);
       setSelected(matching.length === 1 ? matching[0]! : !nameHint && found.length === 1 ? found[0]! : null);
+    }, ac.signal).finally(() => {
+      if (readAbortRef.current === ac) readAbortRef.current = null;
     });
   }
 
   function search() {
     setDiscovered(null);
+    readAbortRef.current?.abort();
+    const ac = new AbortController();
+    readAbortRef.current = ac;
     void run(async () => {
-      const found = await skillCatalogApi.discover(query);
-      if (mounted.current) setDiscovered(found);
+      const found = await skillCatalogApi.discover(query, ac.signal);
+      if (!ac.signal.aborted && mounted.current) setDiscovered(found);
+    }, ac.signal).finally(() => {
+      if (readAbortRef.current === ac) readAbortRef.current = null;
     });
   }
 

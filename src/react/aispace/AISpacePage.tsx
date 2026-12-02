@@ -11,6 +11,7 @@ import { useT, type DictKey } from "../../ui/i18n-react";
 import { Collapse } from "../../ui/motion/Collapse";
 import { useIndicator } from "../../ui/motion/indicator";
 import { errText, human, toast } from "../../shared";
+import { isAbortError } from "../cancellable";
 import { aiSpaceApi } from "./api";
 import type { AISpaceFocus } from "./entry";
 import { MCPPanel } from "./MCPPanel";
@@ -143,12 +144,22 @@ function SpaceOverview({ focus }: { focus?: AISpaceFocus }) {
   const chosenOptionalBytes = pickedBytes(picks, optionalRows);
   const chosenTotal = chosenModelBytes + chosenSessionBytes + chosenCacheBytes + chosenOptionalBytes;
 
+  const scanAbortRef = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => {
+    scanAbortRef.current?.abort();
+    scanAbortRef.current = null;
+  }, []);
+
   const scan = React.useCallback(async () => {
+    scanAbortRef.current?.abort();
+    const ac = new AbortController();
+    scanAbortRef.current = ac;
     setPhase("scanning");
     setError(null);
     setDone(null);
     try {
-      const [mr, tr] = await Promise.all([aiSpaceApi.scanModels(), aiSpaceApi.scanTools()]);
+      const [mr, tr] = await Promise.all([aiSpaceApi.scanModels(ac.signal), aiSpaceApi.scanTools(ac.signal)]);
+      if (ac.signal.aborted) return;
       setSources(mr.sources ?? []);
       setTools(tr.tools ?? []);
       setScannedAt(tr.scannedAt || Math.floor(Date.now() / 1000));
@@ -161,8 +172,14 @@ function SpaceOverview({ focus }: { focus?: AISpaceFocus }) {
       setExpanded(new Set());
       setPhase("scanned");
     } catch (e) {
+      if (isAbortError(e, ac.signal)) {
+        if (scanAbortRef.current === ac) setPhase("idle");
+        return;
+      }
       setError(errText(e));
       setPhase("idle");
+    } finally {
+      if (scanAbortRef.current === ac) scanAbortRef.current = null;
     }
   }, []);
 

@@ -7,9 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { shortHome } from "../../platform";
 import { errText } from "../../shared";
 import { useT } from "../../ui/i18n-react";
+import { callWithSignal, isAbortError } from "../cancellable";
 
 export const mcpApi = {
-  list: () => Cleaner.listMCPConfigs(),
+  list: (signal?: AbortSignal) => callWithSignal(Cleaner.listMCPConfigs, signal),
   apply: (change: MCPChange) => Cleaner.applyMCPChange(change),
   reveal: (path: string) => Cleaner.revealInFinder(path),
 };
@@ -62,24 +63,33 @@ export function MCPPanel() {
   const [dialogError, setDialogError] = React.useState("");
   const [draft, setDraft] = React.useState<Draft | null>(null);
   const activeRequest = React.useRef(0);
+  const listAbortRef = React.useRef<AbortController | null>(null);
   const writing = React.useRef(false);
   const errorLabel = (value: string) => errorKeys[value as keyof typeof errorKeys] ? t(errorKeys[value as keyof typeof errorKeys]) : value;
 
   const reload = React.useCallback(async () => {
+    listAbortRef.current?.abort();
+    const ac = new AbortController();
+    listAbortRef.current = ac;
     const seq = ++activeRequest.current;
     setLoading(true);
     try {
-      const rows = await mcpApi.list();
-      if (seq === activeRequest.current) setConfigs(rows);
+      const rows = await mcpApi.list(ac.signal);
+      if (!ac.signal.aborted && seq === activeRequest.current) setConfigs(rows);
     } catch (e) {
-      if (seq === activeRequest.current) setIssue(errText(e));
+      if (!isAbortError(e, ac.signal) && seq === activeRequest.current) setIssue(errText(e));
     } finally {
+      if (listAbortRef.current === ac) listAbortRef.current = null;
       if (seq === activeRequest.current) setLoading(false);
     }
   }, []);
   React.useEffect(() => {
     void reload();
-    return () => { activeRequest.current++; };
+    return () => {
+      activeRequest.current++;
+      listAbortRef.current?.abort();
+      listAbortRef.current = null;
+    };
   }, [reload]);
 
   const open = (config: MCPConfig, action: Draft["action"], server?: MCPServer) => {

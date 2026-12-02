@@ -47,10 +47,14 @@ test("runningApi passes each call and its arguments to the Cleaner method behind
     const summary: ClaudeRunSummary = { idle: 2, left: 3, rows: [] };
     const result: ClaudeEndResult = { procs: [{ pid: 10, result: "ended" }], freed: 5 };
     const calls: unknown[][] = [];
-    env.spy(Cleaner, "claudeRunning").mockImplementation(async () => snapshot);
-    env.spy(Cleaner, "claudeRunSummary").mockImplementation(async () => summary);
-    env.spy(Cleaner, "endClaudeProcesses").mockImplementation(async (...args) => { calls.push(["procs", ...args]); return result; });
-    env.spy(Cleaner, "endClaudeSession").mockImplementation(async (...args) => { calls.push(["session", ...args]); return result; });
+    const cancellable = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => {
+      const wrapped = (...args: A) => fn(...args);
+      return Object.assign(wrapped, { with: () => wrapped });
+    };
+    env.spy(Cleaner, "claudeRunning").mockImplementation(cancellable(async () => snapshot));
+    env.spy(Cleaner, "claudeRunSummary").mockImplementation(cancellable(async () => summary));
+    env.spy(Cleaner, "endClaudeProcesses").mockImplementation(cancellable(async (...args) => { calls.push(["procs", ...args]); return result; }));
+    env.spy(Cleaner, "endClaudeSession").mockImplementation(cancellable(async (...args) => { calls.push(["session", ...args]); return result; }));
     expect(await runningApi.read()).toBe(snapshot);
     expect(await runningApi.summary()).toBe(summary);
     const targets = [{ pid: 10, start: 100 }, { pid: 11, start: 101 }];
@@ -662,5 +666,60 @@ test("panel: quick filter isolates MCP and leftover processes and handles empty 
     await p.page.settle();
     expect(p.sessionPids()).toEqual([]);
     expect(hasPid(102)).toBe(true);
+  } finally { env.restore(); }
+});
+
+test("callWithSignal forwards AbortSignal via .with() and falls back to plain functions", async () => {
+  const { callWithSignal, isAbortError } = await import("../src/react/cancellable");
+  const { bind } = await import("mygo-runtime");
+  const ac = new AbortController();
+  const seen: unknown[] = [];
+  const g = globalThis as { mygo?: unknown };
+  const saved = g.mygo;
+  g.mygo = {
+    callWith: async (method: string, args: unknown[], opts?: { signal?: AbortSignal }) => {
+      seen.push([method, args, opts?.signal]);
+      return "ok";
+    },
+  };
+  try {
+    const fn = bind<[string], string>("Cleaner.Demo", (id) => [id]);
+    expect(await callWithSignal(fn, ac.signal, "codex")).toBe("ok");
+    expect(seen).toEqual([["Cleaner.Demo", ["codex"], ac.signal]]);
+
+    const plainCalls: string[] = [];
+    const plain = async (id: string) => { plainCalls.push(id); return "plain"; };
+    expect(await callWithSignal(plain, ac.signal, "claude")).toBe("plain");
+    expect(plainCalls).toEqual(["claude"]);
+
+    ac.abort(new DOMException("aborted", "AbortError"));
+    expect(isAbortError(new Error("boom"), ac.signal)).toBe(true);
+    expect(isAbortError(new DOMException("aborted", "AbortError"))).toBe(true);
+    expect(isAbortError(new Error("boom"))).toBe(false);
+  } finally {
+    g.mygo = saved;
+  }
+});
+
+test("panel: leaving while reading aborts the in-flight AbortSignal without showing an error", async () => {
+  const env = changes();
+  try {
+    const { RunningPanel } = await import("../src/react/ai/RunningPanel");
+    const { runningApi } = await import("../src/react/ai/api");
+    let captured: AbortSignal | undefined;
+    const req = deferred<ClaudeRunning>();
+    env.spy(runningApi, "read").mockImplementation((signal) => {
+      captured = signal;
+      return req.promise;
+    });
+    const page = env.page(RunningPanel, { active: true, visit: 1, refresh: 0, onCount: () => {} });
+    await page.settle();
+    expect(captured?.aborted).toBe(false);
+    page.setProps({ active: false });
+    await page.settle();
+    expect(captured?.aborted).toBe(true);
+    req.resolve(reading());
+    await page.settle();
+    expect(page.text()).not.toContain(t("ai.run.error"));
   } finally { env.restore(); }
 });

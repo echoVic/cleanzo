@@ -154,8 +154,9 @@ func openIslandPanel(frame mygo.Rectangle, title string, view func(*ui.Context))
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title: title, Panel: true, Hidden: true, Frameless: true, Transparent: true,
 		DisableShadow: true, DisableResize: true, DisableMove: true,
-		Width: frame.Width, Height: frame.Height, X: frame.X, Y: frame.Y,
-		Content: ui.View(view),
+		Width: frame.Width, Height: frame.Height,
+		Position: &mygo.Point{X: frame.X, Y: frame.Y},
+		Content:  ui.View(view),
 	})
 	islandWindows[w] = true
 	w.OnClosed(func() { delete(islandWindows, w) })

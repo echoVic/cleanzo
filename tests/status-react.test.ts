@@ -662,6 +662,9 @@ async function statusQuitHarness() {
         if (method === "Cleaner.QuitApp" && path === a.path) return quitResult;
         return Promise.reject(new Error(`Unavailable test bridge call: ${method}`));
       },
+      callWith(method: string, args: unknown[]) {
+        return this.call(method, args[0] as string | undefined);
+      },
     },
   });
   setPlatformForTest("win32");
@@ -897,4 +900,40 @@ test("SystemDataCard renders buckets and routes directed actions, snapshot guide
     retryBtn.props.onClick();
     expect(clicks.at(-1)).toEqual(["refresh"]);
   } finally { env.restore(); }
+});
+
+test("StatusPage passes AbortSignal to systemData and aborts it on leave", async () => {
+  await import("./setup-dom");
+  const { StatusPage } = await import("../src/react/status/StatusPage");
+  const { statusApi } = await import("../src/react/status/api");
+  const { setPlatformForTest } = await import("../src/platform");
+  const { changes } = await import("./page-harness");
+  const env = changes();
+  try {
+    let captured: AbortSignal | undefined;
+    env.assign(statusApi, {
+      info: () => new Promise(() => {}),
+      machine: () => new Promise(() => {}),
+      watch: () => new Promise(() => {}),
+      systemData: (signal?: AbortSignal) => {
+        captured = signal;
+        return new Promise(() => {});
+      },
+    });
+    env.assign(globalThis as { mygo?: unknown }, {
+      mygo: {
+        channel: () => ({ onmessage: null, onclose: null, closed: false, close() {}, async *[Symbol.asyncIterator]() {} }),
+      },
+    });
+    setPlatformForTest("darwin");
+    const page = env.page(StatusPage, { active: true, goClean() {}, goProcess() {}, goAISpace() {} });
+    await page.settle();
+    expect(captured?.aborted).toBe(false);
+    page.setProps({ active: false });
+    await page.settle();
+    expect(captured?.aborted).toBe(true);
+  } finally {
+    setPlatformForTest(undefined);
+    env.restore();
+  }
 });

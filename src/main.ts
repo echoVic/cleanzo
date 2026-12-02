@@ -14,6 +14,7 @@ import { setCrashGoClean } from "./react/list/crash-dumps";
 import { bumpLang } from "./ui/i18n-react";
 import { $, toast, VIEWS, type View } from "./shared";
 // Services and types are generated from the Go code by `mygo generate`.
+import { isMyGo, locale, onLocaleChange } from "mygo-runtime";
 import { Cleaner, LanguageSettings, events } from "./mygo";
 import { t, currentLang, type LangPref } from "./i18n";
 import { connectLanguage } from "./language";
@@ -75,10 +76,10 @@ function refreshI18n() {
   bumpLang();
 }
 
-const language = connectLanguage(window.mygo ? {
-  locale: window.mygo.locale,
+const language = connectLanguage(isMyGo() ? {
+  locale: locale(),
   setLanguage: preference => LanguageSettings.setLanguage(preference),
-  onLocaleChange: listener => window.mygo!.on<{ locale: string }>("mygo:locale", data => listener(data.locale)),
+  onLocaleChange: listener => onLocaleChange(tag => listener(tag)),
 } : undefined, refreshI18n);
 
 // 语言切换由 React 设置页的 <select> 触发，统一走这里：成功/失败 toast 与旧页一致。
