@@ -11,7 +11,7 @@ Free and open source (MIT) · a single native Go binary, installer about 6 MB ·
 ![macOS 12+ Apple Silicon](https://img.shields.io/badge/macOS-12%2B%20Apple%20Silicon-black)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6)
 
-![Junk cleanup: items grouped, selected, and confirmed](docs/screenshots/0.4.1/clean-light.png)
+![Junk cleanup: items grouped, selected, and confirmed](docs/screenshots/0.7.0/clean-light.png)
 
 ## Install
 
@@ -38,6 +38,22 @@ Or download from [Releases](https://github.com/echoVic/cleanzo/releases):
 - **Skills**: collects skill folders from `~/.agents`, Claude Code, Codex, Gemini CLI, OpenCode and others, and marks broken symlinks, duplicates and diverged copies.
 - **CLI and MCP**: a headless CLI with `status`, `scan`, `ai scan`, `ai running`, `clean`, `mcp` and `version`; `clean` is a dry run unless confirmed and only cleans safe items; `cleanzo mcp` starts a stdio MCP server, and the repository ships a Cleanzo agent skill.
 - **Chinese and English interfaces** that can follow the system; light, dark and system appearance.
+
+## CLI and MCP
+
+The headless CLI and the stdio MCP server ship in the same binary, for scripts and coding agents:
+
+```sh
+cleanzo status --json                   # CPU, memory, disk and Keep Awake state
+cleanzo scan --json                     # junk, developer tools, containers and simulators
+cleanzo ai scan --models --json         # AI tool sessions, caches and local models
+cleanzo ai running --json               # open sessions, leftover processes and MCP servers
+cleanzo clean --safe --dry-run --json   # a dry run by default: lists what would go
+cleanzo clean --safe --yes --json       # after confirming, clean safe items only
+cleanzo mcp                             # stdio MCP server
+```
+
+`clean` only previews unless it gets both `--safe` and `--yes`, and it only touches the default-checked caches and logs; personal files in Downloads, Desktop or Documents are out of its scope. See the [Cleanzo agent skill](skills/cleanzo/SKILL.md) for every flag and how to wire up the MCP server.
 
 ## Safety
 

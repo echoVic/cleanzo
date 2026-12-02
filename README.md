@@ -11,7 +11,7 @@
 ![macOS 12+ Apple Silicon](https://img.shields.io/badge/macOS-12%2B%20Apple%20Silicon-black)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6)
 
-![垃圾清理：按分组列出可清理的内容，勾选后确认](docs/screenshots/0.4.1/clean-light.png)
+![垃圾清理：按分组列出可清理的内容，勾选后确认](docs/screenshots/0.7.0/clean-light.png)
 
 ## 安装
 
@@ -38,6 +38,22 @@ brew install --cask echoVic/tap/cleanzo
 - **技能**：汇总 `~/.agents`、Claude Code、Codex、Gemini CLI、OpenCode 等工具的技能目录，标出失效软链、重复和已分叉的副本。
 - **命令行与 MCP**：无界面 CLI 提供 `status`、`scan`、`ai scan`、`ai running`、`clean`、`mcp`、`version`；`clean` 默认 dry-run，只清理安全项；`cleanzo mcp` 启动 stdio MCP server，仓库里附带 Cleanzo agent skill。
 - **中英文界面**，可跟随系统；外观支持浅色、深色和跟随系统。
+
+## 命令行与 MCP
+
+无界面 CLI 和 stdio MCP server 在同一个可执行文件里，适合脚本和 AI agent：
+
+```sh
+cleanzo status --json                   # CPU、内存、磁盘和「保持清醒」状态
+cleanzo scan --json                     # 垃圾、开发工具、容器与模拟器
+cleanzo ai scan --models --json         # AI 工具的会话、缓存和本地模型
+cleanzo ai running --json               # 开着的会话、残留进程和 MCP server
+cleanzo clean --safe --dry-run --json   # 默认就是预览：列出会清什么
+cleanzo clean --safe --yes --json       # 确认后只清安全项
+cleanzo mcp                             # stdio MCP server
+```
+
+`clean` 默认只预览；真正清理要同时给 `--safe` 和 `--yes`，并且只处理默认勾选的缓存与日志，下载、桌面、文稿这类个人文件不在 CLI 的清理范围。全部参数和 MCP 接入方式见 [Cleanzo agent skill](skills/cleanzo/SKILL.md)。
 
 ## 安全
 
