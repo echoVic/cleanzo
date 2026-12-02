@@ -25,6 +25,7 @@ import { LowSpaceNotice } from "./LowSpace";
 import { crashDumps, oversized } from "../list/crash-dumps";
 import { growthApi } from "../growth/api";
 import { growthHint } from "../growth/hint";
+import type { AISpaceFilter } from "../aispace/entry";
 import type { ProcessTab } from "../process/format";
 import type { CrashDumpSummary } from "../../mygo";
 import {
@@ -344,12 +345,12 @@ const SkHealth = () => (
 export interface StatusPageProps {
   /** 当前是否停在系统状态视图：进入开 2s 采样流，离开关 Channel。 */
   active: boolean;
-  /** 告警 / 磁盘卡的「去清理」：与点侧栏「垃圾清理」同一条路径（main.ts 注入）。 */
-  goClean: () => void;
+  /** 告警 / 磁盘卡的「去清理」：与点侧栏「垃圾清理」同一条路径，可选定定位分组（main.ts 注入）。 */
+  goClean: (focusGroup?: string) => void;
   /** 增长提示的「查看」、内存提示的「看谁在占内存」（macOS）：打开进程页的某个标签，可带磁盘占用标签里要定位的行（main.ts 注入）。 */
   goProcess: (tab: ProcessTab, focusKey?: string) => void;
-  /** 概览页顶部的「AI 与开发工具」入口带：打开 AI 空间页（main.ts 注入）。 */
-  goAISpace: () => void;
+  /** 概览页顶部的「AI 与开发工具」入口带 / 系统数据卡：打开 AI 空间页，可选定筛选（main.ts 注入）。 */
+  goAISpace: (focusFilter?: AISpaceFilter) => void;
 }
 
 export function StatusPage({ active, goClean, goProcess, goAISpace }: StatusPageProps) {
@@ -381,16 +382,22 @@ export function StatusPage({ active, goClean, goProcess, goAISpace }: StatusPage
 
   const [systemData, setSystemData] = React.useState<SystemDataSummary | null>(null);
   const [systemDataBusy, setSystemDataBusy] = React.useState(false);
+  const [systemDataError, setSystemDataError] = React.useState<unknown>(null);
   const systemDataSeq = React.useRef(0);
   const loadSystemData = React.useCallback(async () => {
     if (isWindows()) return;
     const seq = ++systemDataSeq.current;
     setSystemDataBusy(true);
+    setSystemDataError(null);
     try {
       const s = await statusApi.systemData();
-      if (seq === systemDataSeq.current) setSystemData(s);
-    } catch {
-      if (seq === systemDataSeq.current) setSystemData(null);
+      if (seq === systemDataSeq.current) {
+        setSystemData(s);
+        setSystemDataError(null);
+      }
+    } catch (e) {
+      // 刷新失败时保留已有的上一次归因数据，由卡片内错误条提示并允许重试。
+      if (seq === systemDataSeq.current) setSystemDataError(e);
     } finally {
       if (seq === systemDataSeq.current) setSystemDataBusy(false);
     }
@@ -810,9 +817,10 @@ export function StatusPage({ active, goClean, goProcess, goAISpace }: StatusPage
         <SystemDataCard
           summary={systemData}
           loading={systemDataBusy}
+          error={systemDataError}
           onRefresh={() => void loadSystemData()}
-          onClean={() => goCleanRef.current()}
-          onAISpace={() => goAISpaceRef.current()}
+          onClean={(group) => goCleanRef.current(group)}
+          onAISpace={(filter) => goAISpaceRef.current(filter)}
           onProcess={(tab) => goProcess(tab)}
           t={t}
         />

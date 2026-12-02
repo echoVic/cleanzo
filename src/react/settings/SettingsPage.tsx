@@ -4,6 +4,7 @@ import type { AwakeState, CustomFolder, GrowthConfig, GrowthConfigPatch, MenuBar
 import { Button, buttonVariants } from "../../ui/components/button";
 import { Checkbox } from "../../ui/components/checkbox";
 import { cn } from "../../ui/cn";
+import { useIndicator } from "../../ui/motion/indicator";
 import { scrollBehavior } from "../../ui/motion/motion";
 import { useT, type DictKey, type LangPref } from "../../ui/i18n-react";
 import { errText, displayPath, toast } from "../../shared";
@@ -43,6 +44,15 @@ function withoutError(m: Map<string, unknown>, key: string): Map<string, unknown
   return n;
 }
 
+function formatAwakeRemaining(untilSec: number, nowSec: number, t: ReturnType<typeof useT>): string {
+  const diffMin = Math.max(1, Math.ceil((untilSec - nowSec) / 60));
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  if (h > 0 && m > 0) return t("settings.awakeRemHM", { h, m });
+  if (h > 0) return t("settings.awakeRemH", { h });
+  return t("settings.awakeRemM", { m });
+}
+
 export function SettingsPage({ callbacks, session, focus }: Props) {
   const t = useT();
   const [settings, setSettings] = React.useState<Settings | null>(null);
@@ -73,6 +83,10 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
   const [awake, setAwakeState] = React.useState<AwakeState | null>(null);
   const [awakeMinutes, setAwakeMinutes] = React.useState<number>(0);
   const [awakeBusy, setAwakeBusy] = React.useState(false);
+  const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
+  const [awakePop, setAwakePop] = React.useState(false);
+  const prevAwakeActiveRef = React.useRef(false);
+  const awakePopTimerRef = React.useRef<number | undefined>(undefined);
   const [trash, setTrash] = React.useState<TrashReminderState | null>(null);
   const [trashBusy, setTrashBusy] = React.useState(false);
   const [trashError, setTrashError] = React.useState<unknown>(null);
@@ -80,7 +94,10 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
   const trashSaving = React.useRef(false);
   const menuBarSeqRef = React.useRef(0);
   const menuBarSavingRef = React.useRef(false);
-  const [sectionHl, setSectionHl] = React.useState(false);
+  const [activeSection, setActiveSection] = React.useState("general");
+  const [hlSection, setHlSection] = React.useState<string | null>(null);
+  const navRef = React.useRef<HTMLDivElement>(null);
+  const navIndicator = useIndicator(navRef, '[data-active="true"]');
   const focusedRef = React.useRef(0);
 
   const loadSeqRef = React.useRef(0);
@@ -295,6 +312,24 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
     void loadGrowth();
   };
 
+  React.useEffect(() => {
+    const active = !!awake?.active;
+    if (active && !prevAwakeActiveRef.current) {
+      setAwakePop(true);
+      window.clearTimeout(awakePopTimerRef.current);
+      awakePopTimerRef.current = window.setTimeout(() => setAwakePop(false), 450);
+    }
+    prevAwakeActiveRef.current = active;
+  }, [awake?.active]);
+  React.useEffect(() => () => window.clearTimeout(awakePopTimerRef.current), []);
+
+  React.useEffect(() => {
+    if (!awake?.active || awake.until <= 0 || typeof setInterval !== "function") return;
+    setNowSec(Math.floor(Date.now() / 1000));
+    const timer = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 30_000);
+    return () => clearInterval(timer);
+  }, [awake?.active, awake?.until]);
+
   // 「菜单栏设置…」进来：等「菜单栏」一节出现，滚过去并高亮一下；同一个请求只滚一次。
   const menuBarShown = !!menuBar && !isWindows();
   React.useEffect(() => {
@@ -302,16 +337,50 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
     const nonce = focus.nonce;
     const raf = requestAnimationFrame(() => {
       focusedRef.current = nonce;
+      setActiveSection("menubar");
       document.getElementById("settings-menubar")?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
-      setSectionHl(true);
+      setHlSection("menubar");
     });
     return () => cancelAnimationFrame(raf);
   }, [focus, menuBarShown, loading]);
   React.useEffect(() => {
-    if (!sectionHl) return;
-    const id = window.setTimeout(() => setSectionHl(false), 900);
+    if (!hlSection) return;
+    const id = window.setTimeout(() => setHlSection(null), 900);
     return () => window.clearTimeout(id);
-  }, [sectionHl]);
+  }, [hlSection]);
+
+  const sections = React.useMemo(() => {
+    const list: Array<{ id: string; label: string }> = [
+      { id: "general", label: t("settings.general") },
+      { id: "clean", label: t("nav.clean") },
+      { id: "aispace", label: t("nav.aispace") },
+    ];
+    if (menuBar && !isWindows()) list.push({ id: "menubar", label: t("settings.menubar") });
+    if (isWindows() && awake?.supported) list.push({ id: "awake", label: t("settings.awakeSection") });
+    if (growth && !isWindows()) list.push({ id: "growth", label: t("settings.growth") });
+    if (!isWindows() && trash?.supported) list.push({ id: "trash", label: t("settings.trash.title") });
+    if (!isWindows()) list.push({ id: "permissions", label: t("settings.permissions") });
+    list.push({ id: "about", label: t("settings.about") });
+    return list;
+  }, [t, menuBar, awake?.supported, growth, trash?.supported]);
+
+  const jumpToSection = (id: string) => {
+    setActiveSection(id);
+    document.getElementById(`settings-${id}`)?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+    setHlSection(id);
+  };
+
+  React.useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    const els = sections.map((s) => document.getElementById(`settings-${s.id}`)).filter((el): el is HTMLElement => !!el);
+    if (els.length === 0) return;
+    const io = new IntersectionObserver((entries) => {
+      const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+      if (visible) setActiveSection(visible.target.id.replace(/^settings-/, ""));
+    }, { rootMargin: "-20% 0px -65% 0px", threshold: [0.1, 0.5] });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [sections]);
 
   // 窗口重新聚焦时重新检查权限（仅本页可见时）。
   React.useEffect(() => {
@@ -478,6 +547,10 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
     ? t("settings.readFail", { msg: errText(readError) })
     : loading ? t("settings.loading") : "";
 
+  const untilClock = awake?.until && awake.until > 0
+    ? new Date(awake.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
+    : "";
+
   const awakeControl = awake?.supported ? (
     <div className="setting-row setting-stack">
       <div className="setting-row">
@@ -489,28 +562,39 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
           />
           <span>{t("settings.awake")}</span>
         </label>
-        <select
-          id="awake-duration"
-          className="select"
-          aria-label={t("settings.awakeDuration")}
-          value={awakeMinutes}
-          disabled={awakeBusy}
-          onChange={(e) => {
-            const nextMinutes = Number(e.target.value);
-            setAwakeMinutes(nextMinutes);
-            if (awake.active) void toggleAwake(true, nextMinutes);
-          }}
-        >
-          <option value={0}>{t("settings.awakeIndefinite")}</option>
-          <option value={60}>{t("settings.awakeHours", { n: 1 })}</option>
-          <option value={120}>{t("settings.awakeHours", { n: 2 })}</option>
-          <option value={240}>{t("settings.awakeHours", { n: 4 })}</option>
-        </select>
+        <div className="settings-awake-right">
+          {awake.active && (
+            <span className={cn("settings-awake-pill on", awakePop && "pop")} role="status">
+              <i className="settings-awake-dot" aria-hidden="true" />
+              {untilClock
+                ? t("settings.awakeLiveUntil", {
+                  left: formatAwakeRemaining(awake.until, nowSec, t),
+                  time: untilClock,
+                })
+                : t("settings.awakeLiveIndef")}
+            </span>
+          )}
+          <select
+            id="awake-duration"
+            className="select"
+            aria-label={t("settings.awakeDuration")}
+            value={awakeMinutes}
+            disabled={awakeBusy}
+            onChange={(e) => {
+              const nextMinutes = Number(e.target.value);
+              setAwakeMinutes(nextMinutes);
+              if (awake.active) void toggleAwake(true, nextMinutes);
+            }}
+          >
+            <option value={0}>{t("settings.awakeIndefinite")}</option>
+            <option value={60}>{t("settings.awakeHours", { n: 1 })}</option>
+            <option value={120}>{t("settings.awakeHours", { n: 2 })}</option>
+            <option value={240}>{t("settings.awakeHours", { n: 4 })}</option>
+          </select>
+        </div>
       </div>
       <p className="muted small">
-        {awake.active && awake.until > 0
-          ? t("settings.awakeUntil", { time: new Date(awake.until * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) })
-          : t("settings.awakeNote")}
+        {t("settings.awakeNote")}
       </p>
     </div>
   ) : null;
@@ -521,6 +605,23 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
         <h1>{t("nav.settings")}</h1>
       </header>
 
+      <nav className="settings-nav-wrap" aria-label={t("nav.settings")}>
+        <div ref={navRef} className="settings-nav">
+          <span aria-hidden="true" className="cz-seg-thumb settings-nav-thumb" style={navIndicator} />
+          {sections.map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              className="settings-nav-pill"
+              data-active={activeSection === sec.id ? "true" : undefined}
+              onClick={() => jumpToSection(sec.id)}
+            >
+              {sec.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
       {statusText && (
         <p className={cn("settings-status", !!readError && "err")} role="status">
           {statusText}
@@ -528,9 +629,9 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
       )}
 
       {/* 通用 */}
-      <section className="settings-section">
+      <section className="settings-section" id="settings-general">
         <h2>{t("settings.general")}</h2>
-        <div className="setting-block card">
+        <div className={cn("setting-block card", hlSection === "general" && "settings-hl")}>
           <div className="setting-row">
             <label className="setting-label" htmlFor="theme-select">{t("settings.appearance")}</label>
             <select
@@ -563,9 +664,9 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
       </section>
 
       {/* 垃圾清理 */}
-      <section className="settings-section">
+      <section className="settings-section" id="settings-clean">
         <h2>{t("nav.clean")}</h2>
-        <div className="setting-block card">
+        <div className={cn("setting-block card", hlSection === "clean" && "settings-hl")}>
           <div className="setting-row setting-stack">
             <h3 className="setting-label">{t("settings.scope")}</h3>
             <div className="settings-groups">
@@ -662,11 +763,14 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
       </section>
 
       {/* AI 空间 */}
-      <section className="settings-section">
+      <section className="settings-section" id="settings-aispace">
         <h2>{t("nav.aispace")}</h2>
-        <div className="setting-block card">
+        <div className={cn("setting-block card", hlSection === "aispace" && "settings-hl")}>
           <div className="setting-row setting-stack">
-            <h3 className="setting-label">{t("settings.modelFolders")}</h3>
+            <div className="settings-label-row">
+              <h3 className="setting-label">{t("settings.modelFolders")}</h3>
+              <span className="settings-safe-badge">{t("settings.modelFoldersBadge")}</span>
+            </div>
             <div className="settings-list">
               {(settings?.modelFolders ?? []).map((c) => (
                 <div key={c.path} className="settings-item">
@@ -721,7 +825,7 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
       {menuBar && !isWindows() && (
         <section className="settings-section" id="settings-menubar">
           <h2>{t("settings.menubar")}</h2>
-          <div className={cn("setting-block card", sectionHl && "settings-hl")}>
+          <div className={cn("setting-block card", hlSection === "menubar" && "settings-hl")}>
             <div className="setting-row setting-stack">
               <div className="settings-groups">
                 {menuBar.available.map((it) => (
@@ -758,16 +862,16 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
       {isWindows() && awakeControl && (
         <section className="settings-section" id="settings-awake">
           <h2>{t("settings.awakeSection")}</h2>
-          <div className="setting-block card">
+          <div className={cn("setting-block card", hlSection === "awake" && "settings-hl")}>
             {awakeControl}
           </div>
         </section>
       )}
 
       {growth && !isWindows() && (
-        <section className="settings-section">
+        <section className="settings-section" id="settings-growth">
           <h2>{t("settings.growth")}</h2>
-          <div className="setting-block card">
+          <div className={cn("setting-block card", hlSection === "growth" && "settings-hl")}>
             <div className="setting-row setting-stack">
               <label className="check">
                 <Checkbox checked={growth.enabled} disabled={growthBusy} onCheckedChange={(v) => void saveGrowth({ enabled: v === true, asked: true })} />
@@ -793,19 +897,20 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
         </section>
       )}
 
-      {!isWindows() && trash && <TrashReminderControls state={{ ...trash, fda: access ?? trash.fda }} busy={trashBusy} onChange={(c) => void saveTrash(c)} />}
+      {!isWindows() && trash && <TrashReminderControls state={{ ...trash, fda: access ?? trash.fda }} busy={trashBusy} highlighted={hlSection === "trash"} onChange={(c) => void saveTrash(c)} />}
       {!isWindows() && trashError != null && <div role="alert" className="setting-row">
         <span>{errText(trashError)}</span>
         <Button variant="ghost" disabled={trashBusy} onClick={() => void loadTrash()}>{t("settings.trash.retry")}</Button>
       </div>}
 
       <PermissionsSection access={access} permissionKey={permissionKey as DictKey} permissionError={permissionError}
+        highlighted={hlSection === "permissions"}
         onOpen={() => { void settingsApi.openFullDiskAccessSettings().catch((e) => setPermissionError(e)); }} />
 
       {/* 关于 */}
-      <section className="settings-section">
+      <section className="settings-section" id="settings-about">
         <h2>{t("settings.about")}</h2>
-        <div className="setting-block card">
+        <div className={cn("setting-block card", hlSection === "about" && "settings-hl")}>
           <div className="setting-row">
             <span className="setting-label">{t("settings.version")}</span>
             <span className="setting-version">
@@ -833,15 +938,15 @@ export function SettingsPage({ callbacks, session, focus }: Props) {
 }
 
 /** macOS 的磁盘授权设置。 */
-export function PermissionsSection({ access, permissionKey, permissionError, onOpen }: {
-  access: boolean | null; permissionKey: DictKey; permissionError: unknown; onOpen: () => void;
+export function PermissionsSection({ access, permissionKey, permissionError, onOpen, highlighted }: {
+  access: boolean | null; permissionKey: DictKey; permissionError: unknown; onOpen: () => void; highlighted?: boolean;
 }) {
   const t = useT();
   if (isWindows()) return null;
   return (
-    <section className="settings-section">
+    <section className="settings-section" id="settings-permissions">
       <h2>{t("settings.permissions")}</h2>
-      <div className="setting-block card">
+      <div className={cn("setting-block card", highlighted && "settings-hl")}>
         <div className="setting-row setting-permission">
           <div className="settings-permission-info">
             <span className="setting-label">{t("settings.fullDiskAccess")}</span>

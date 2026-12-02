@@ -154,7 +154,7 @@ test("endToast: all ended is an ok toast; what is still running or changed follo
 
 test("the Running tab's strings read in Chinese and English with the same placeholders", () => {
   const keys = (Object.keys(dict.zh) as (keyof typeof dict.zh)[]).filter((k) => k === "ai.tabs" || k.startsWith("ai.tab.") || k.startsWith("ai.run."));
-  expect(keys.length).toBe(42);
+  expect(keys.length).toBe(47);
   const holes = (s: string) => [...s.matchAll(/\{(\w+)[|}]/g)].map((m) => m[1]).sort();
   const en: Readonly<Record<string, string>> = dict.en;
   for (const k of keys) {
@@ -629,5 +629,38 @@ test("panel: renders MCP badge only for MCP server processes", async () => {
     ]);
     expect(textOf(p.row(101))).toContain(t("ai.run.mcp"));
     expect(textOf(p.row(102))).not.toContain(t("ai.run.mcp"));
+  } finally { env.restore(); }
+});
+
+test("panel: quick filter isolates MCP and leftover processes and handles empty MCP", async () => {
+  const env = changes();
+  try {
+    const p = await panel(env, [
+      ok(reading({
+        sessions: [
+          session(1, { commands: [proc(11, { command: "npx mcp-server", mcp: true }), proc(12, { command: "vite dev" })] }),
+          session(2, { commands: [proc(21, { command: "pytest" })] }),
+        ],
+        left: [left("L1", [
+          proc(101, { command: "uvx mcp-fetch", mcp: true }),
+          proc(102, { command: "node worker.js" }),
+        ])],
+      })),
+    ]);
+    const mcpBtn = p.page.all().find((el) => el.type === "button" && textOf(el).includes(t("ai.run.filter.mcp")))!;
+    mcpBtn.props.onClick();
+    await p.page.settle();
+    const hasPid = (pid: number) => p.page.find((el) => el.props["data-pid"] === pid) !== undefined;
+    expect(p.sessionPids()).toEqual([1]);
+    expect(hasPid(11)).toBe(true);
+    expect(hasPid(12)).toBe(false);
+    expect(hasPid(101)).toBe(true);
+    expect(hasPid(102)).toBe(false);
+
+    const leftBtn = p.page.all().find((el) => el.type === "button" && textOf(el).includes(t("ai.run.filter.left")))!;
+    leftBtn.props.onClick();
+    await p.page.settle();
+    expect(p.sessionPids()).toEqual([]);
+    expect(hasPid(102)).toBe(true);
   } finally { env.restore(); }
 });

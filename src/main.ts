@@ -1,5 +1,5 @@
-import { initReactAITools, leaveReactAITools, requestAITab, showReactAITool } from "./react/ai/entry";
-import { showReactAISpace } from "./react/aispace/entry";
+import { ensureAIToolVisible, initReactAITools, leaveReactAITools, recordRecentAITool, refreshAIToolsOverflowLabel, requestAITab, showReactAITool } from "./react/ai/entry";
+import { requestAISpaceFocus, showReactAISpace } from "./react/aispace/entry";
 import { initReactSkills, showReactSkills } from "./react/skills/entry";
 import { requestSettingsSection, setSettingsLangHandler, showReactSettings } from "./react/settings/entry";
 import { showReactLarge } from "./react/large/entry";
@@ -8,7 +8,7 @@ import { showReactApps, requestAppsFilter, requestAppsUninstall } from "./react/
 import { showReactProcess, openReactProcess, setProcessHandlers } from "./react/process/entry";
 import { isWindows } from "./platform";
 import { showReactFullScan } from "./react/fullscan/entry";
-import { showReactClean } from "./react/clean/entry";
+import { requestCleanFocus, showReactClean } from "./react/clean/entry";
 import { setGoAISpaceHandler, setGoCleanHandler, setGoProcessHandler, showReactStatus } from "./react/status/entry";
 import { setCrashGoClean } from "./react/list/crash-dumps";
 import { bumpLang } from "./ui/i18n-react";
@@ -53,7 +53,10 @@ if (navEl && typeof MutationObserver !== "undefined") {
 if (typeof ResizeObserver !== "undefined") {
   const observer = new ResizeObserver(() => placePill(false));
   navItems.forEach((item) => observer.observe(item));
+  const aiMore = document.querySelector<HTMLElement>(".nav-ai-more-wrap");
+  if (aiMore) observer.observe(aiMore);
 }
+document.querySelector<HTMLElement>(".nav-ai-more-wrap")?.addEventListener("transitionend", () => placePill(false));
 
 // ---- i18n ----
 
@@ -62,6 +65,7 @@ function applyStaticI18n() {
   document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((el) => {
     el.textContent = t(el.dataset.i18n as never);
   });
+  refreshAIToolsOverflowLabel();
 }
 
 /** Re-render the current view so all dynamic text follows the new language. */
@@ -92,6 +96,10 @@ setSettingsLangHandler(changeLanguage);
 // ---- 视图切换 ----
 
 function switchView(v: View, tool?: string) {
+  if (v === "aitools" && tool) {
+    ensureAIToolVisible(tool);
+    recordRecentAITool(tool);
+  }
   // AI 工具的几个侧栏项共用一个视图，按 data-tool 区分高亮。
   navItems.forEach((b) => {
     const active = b.dataset.view === v && (v !== "aitools" || b.dataset.tool === tool);
@@ -130,8 +138,14 @@ void initReactAITools().then(initReactSkills);
 // 状态页的增长提示和内存提示：先记下要打开的标签和要定位的行，再切过去。
 setGoProcessHandler((tab, key) => { openReactProcess(tab, key ?? null); switchView("process"); });
 switchView("status");
-setGoCleanHandler(() => switchView("clean"));
-setGoAISpaceHandler(() => switchView("aispace"));
+setGoCleanHandler((focusGroup) => {
+  if (focusGroup) requestCleanFocus(focusGroup);
+  switchView("clean");
+});
+setGoAISpaceHandler((focusFilter) => {
+  if (focusFilter) requestAISpaceFocus(focusFilter);
+  switchView("aispace");
+});
 setCrashGoClean(() => switchView("clean"));
 setProcessHandlers({
   goLeftovers: () => { requestAppsFilter("leftovers"); switchView("apps"); },

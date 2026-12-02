@@ -832,16 +832,15 @@ test("status bridge resolves handlers lazily: a handler injected after first mou
   expect(seen).toEqual(["disk", "todesk"]);
 });
 
-test("SystemDataCard renders buckets and routes action buttons", async () => {
+test("SystemDataCard renders buckets and routes directed actions, snapshot guide, and error banner", async () => {
   await import("./setup-dom");
-  const { createElement } = await import("react");
   const { SystemDataCard } = await import("../src/react/status/SystemDataCard");
   const { changes, textOf } = await import("./page-harness");
   const env = changes();
   try {
     env.lang("en");
-    const clicks: string[] = [];
-    const page = env.page(SystemDataCard, {
+    const clicks: unknown[] = [];
+    const props = {
       summary: {
         supported: true,
         total: 18 * GB,
@@ -855,12 +854,14 @@ test("SystemDataCard renders buckets and routes action buttons", async () => {
         ],
       },
       loading: false,
-      onRefresh: () => clicks.push("refresh"),
-      onClean: () => clicks.push("clean"),
-      onAISpace: () => clicks.push("aispace"),
-      onProcess: (tab: string) => clicks.push(`process-${tab}`),
+      error: null as unknown,
+      onRefresh: () => clicks.push(["refresh"]),
+      onClean: (group?: string) => clicks.push(["clean", group]),
+      onAISpace: (filter?: string) => clicks.push(["aispace", filter]),
+      onProcess: (tab: string) => clicks.push([`process-${tab}`]),
       t,
-    });
+    };
+    const page = env.page(SystemDataCard, props);
     await page.settle();
     const text = page.text();
     expect(text).toContain("System Data Breakdown");
@@ -871,9 +872,29 @@ test("SystemDataCard renders buckets and routes action buttons", async () => {
 
     const buttons = page.all().filter((el) => el.type === "button" && typeof el.props.onClick === "function");
     for (const label of ["Clean Up", "AI Space", "View Disk Usage", "View Memory"]) {
-      const btn = buttons.find((el) => textOf(el).trim() === label)!;
+      const btn = buttons.find((el) => textOf(el).replace(/›/g, "").trim() === label)!;
       btn.props.onClick();
     }
-    expect(clicks).toEqual(["clean", "aispace", "process-disk", "process-mem"]);
+    expect(clicks).toEqual([
+      ["clean", "dev"],
+      ["aispace", "models"],
+      ["process-disk"],
+      ["process-mem"],
+    ]);
+
+    // Snapshots inline guide toggle expands with tmutil command.
+    const guideBtn = buttons.find((el) => textOf(el).includes("How to free"))!;
+    guideBtn.props.onClick();
+    await page.settle();
+    expect(page.text()).toContain("tmutil thinlocalsnapshots");
+
+    // Non-destructive refresh error preserves existing buckets and renders Retry.
+    page.setProps({ ...props, error: new Error("timeout") });
+    await page.settle();
+    expect(page.text()).toContain("Containers & VM Disks");
+    expect(page.text()).toContain("timeout");
+    const retryBtn = page.all().find((el) => typeof el.props.onClick === "function" && textOf(el).trim() === "Retry")!;
+    retryBtn.props.onClick();
+    expect(clicks.at(-1)).toEqual(["refresh"]);
   } finally { env.restore(); }
 });

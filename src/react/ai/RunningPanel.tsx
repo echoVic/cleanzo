@@ -9,6 +9,7 @@ import {
 } from "../../ui/components/dialog";
 import { useT } from "../../ui/i18n-react";
 import { Collapse } from "../../ui/motion/Collapse";
+import { useIndicator } from "../../ui/motion/indicator";
 import { runningApi } from "./api";
 import { human } from "./format";
 import { RUNNING, badgeCount, durationText, endToast, freezeRunning, leftTargets, procTargets, sessionName } from "./running";
@@ -19,6 +20,8 @@ type T = ReturnType<typeof useT>;
  * 要结束的东西：一行进程、一个已关闭会话留下的全部、一个开着的会话。
  * 点「结束」时照当时显示的记下，确认时照它发：之间列表变了也不跟着变，由后端核对。
  */
+type RunFilter = "all" | "mcp" | "left";
+
 type Ask =
   | { kind: "proc"; key: string; session: string; name: string; proc: ClaudeProc }
   | { kind: "left"; key: string; group: ClaudeLeft; name: string }
@@ -80,7 +83,10 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
   const [failed, setFailed] = React.useState(false);
   const [hidden, setHidden] = React.useState(() => document.hidden);
   const [open, setOpen] = React.useState<ReadonlySet<number>>(() => new Set());
+  const [filter, setFilter] = React.useState<RunFilter>("all");
   const [ask, setAsk] = React.useState<Ask | null>(null);
+  const filterRef = React.useRef<HTMLDivElement>(null);
+  const filterIndicator = useIndicator(filterRef, '[aria-pressed="true"]');
   /** 正在结束的那一样（Ask 的 key）：一次只结束一样。 */
   const [ending, setEnding] = React.useState<string | null>(null);
   const countRef = React.useRef(onCount);
@@ -193,7 +199,7 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
       durationText(at - Math.floor(p.start / 1e6), t),
     ].filter(Boolean).join(" · ");
     return (
-      <div key={p.pid} className="st-row cz-run-row cz-run-proc" data-pid={p.pid}>
+      <div key={p.pid} className={p.mcp ? "st-row cz-run-row cz-run-proc is-mcp" : "st-row cz-run-row cz-run-proc"} data-pid={p.pid}>
         <div className="cz-run-main">
           <span id={nameId} className="st-name cz-run-cmd" title={p.command}>{p.command}</span>
           {p.mcp && <span className="cz-run-tag">{t("ai.run.mcp")}</span>}
@@ -211,13 +217,29 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
     const name = sessionName(s, t);
     const nameId = `cz-run-s${s.pid}`;
     const expandable = s.commands.length > 0;
-    const isOpen = open.has(s.pid);
+    const isOpen = expandable && (filter === "mcp" || open.has(s.pid));
     // 空闲了多久读不到（since 是 0）时只写「空闲」，不写时长
     const state = s.status === "idle" ? (s.since > 0 ? t("ai.run.idle", { time: durationText(at - s.since, t) }) : t("ai.run.idleNoTime"))
       : s.status === "busy" ? t("ai.run.busy") : "";
     const label = (
       <>
-        <span className="cz-run-chev" aria-hidden="true">{expandable ? (isOpen ? "▾" : "›") : ""}</span>
+        <span className="cz-run-chev" aria-hidden="true">
+          {expandable && (
+            <svg
+              className={isOpen ? "cz-run-chev-svg open" : "cz-run-chev-svg"}
+              viewBox="0 0 24 24"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+          )}
+        </span>
         <span id={nameId} className="st-name" title={name}>{name}</span>
         {state && <span className={s.status === "busy" ? "cz-run-state busy" : "cz-run-state"}>{state}</span>}
         {s.host && <span className="cz-run-meta">{t("ai.run.in", { app: s.host })}</span>}
@@ -264,10 +286,23 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
   const sessions = view?.sessions ?? [];
   const groups = view?.left ?? [];
   const leftProcs = groups.flatMap((g) => g.procs);
+  const mcpCount = sessions.reduce((n, s) => n + s.commands.filter((c) => c.mcp).length, 0) + leftProcs.filter((p) => p.mcp).length;
+  const shownSessions = filter === "mcp"
+    ? sessions.map((s) => ({ ...s, commands: s.commands.filter((c) => c.mcp) })).filter((s) => s.commands.length > 0)
+    : filter === "left" ? [] : sessions;
+  const shownGroups = filter === "mcp"
+    ? groups.map((g) => ({ ...g, procs: g.procs.filter((p) => p.mcp) })).filter((g) => g.procs.length > 0)
+    : groups;
+  const shownLeftProcs = shownGroups.flatMap((g) => g.procs);
   // 第一段的合计含会话下展开的命令：这一段列出的都算。
-  const openSize = sessions.reduce((n, s) => n + s.memory + s.commands.reduce((m, c) => m + c.memory, 0), 0);
-  const leftSize = leftProcs.reduce((n, p) => n + p.memory, 0);
+  const openSize = shownSessions.reduce((n, s) => n + s.memory + s.commands.reduce((m, c) => m + c.memory, 0), 0);
+  const leftSize = shownLeftProcs.reduce((n, p) => n + p.memory, 0);
   const nothing = view !== null && sessions.length === 0 && groups.length === 0 && !view.noRecords;
+  const filterCounts: Record<RunFilter, number> = {
+    all: sessions.length + leftProcs.length,
+    mcp: mcpCount,
+    left: leftProcs.length,
+  };
   const asked = ask ?? lastAsk.current;
   const words = asked ? askText(asked, t) : null;
 
@@ -289,23 +324,53 @@ export function RunningPanel({ active, visit, refresh, onCount }: RunningPanelPr
         <section className="st-listcard"><p className="st-empty">{t("ai.run.none")}</p></section>
       ) : (
         <>
-          <section className="st-listcard">
-            <div className="st-list-head">
-              <h2>{t("ai.run.open.title")}</h2>
-              <span className="cz-run-sum">{t("ai.run.open.sum", { n: sessions.length, size: human(openSize) })}</span>
+          <div className="cz-run-toolbar">
+            <div ref={filterRef} className="cz-run-filter" role="group" aria-label={t("ai.run.filter.label")}>
+              <span aria-hidden="true" className="cz-seg-thumb" style={filterIndicator} />
+              {(["all", "mcp", "left"] as RunFilter[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="cz-run-fbtn"
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                >
+                  <span>{t(`ai.run.filter.${key}` as never)}</span>
+                  <b className="num">{filterCounts[key]}</b>
+                </button>
+              ))}
             </div>
-            {sessions.map(sessionRow)}
-          </section>
-          <section className="st-listcard">
-            <div className="st-list-head">
-              <h2>{t("ai.run.left.title")}</h2>
-              {/* 读不到会话记录时说不出留下了几个，不写个数 */}
-              {!view.noRecords && <span className="cz-run-sum">{t("ai.run.left.sum", { n: leftProcs.length, size: human(leftSize) })}</span>}
-            </div>
-            {view.noRecords ? <p className="st-empty">{t("ai.run.left.noRecords")}</p>
-              : groups.length === 0 ? <p className="st-empty">{t("ai.run.left.none")}</p>
-              : groups.map(groupBlock)}
-          </section>
+          </div>
+
+          {filter === "mcp" && shownSessions.length === 0 && shownGroups.length === 0 ? (
+            <section className="st-listcard cz-fade-in">
+              <p className="st-empty">{t("ai.run.filter.emptyMcp")}</p>
+            </section>
+          ) : (
+            <>
+              {(filter === "all" || shownSessions.length > 0) && (
+                <section className="st-listcard cz-fade-in">
+                  <div className="st-list-head">
+                    <h2>{t("ai.run.open.title")}</h2>
+                    <span className="cz-run-sum">{t("ai.run.open.sum", { n: shownSessions.length, size: human(openSize) })}</span>
+                  </div>
+                  {shownSessions.map(sessionRow)}
+                </section>
+              )}
+              {(filter !== "mcp" || shownGroups.length > 0) && (
+                <section className="st-listcard cz-fade-in">
+                  <div className="st-list-head">
+                    <h2>{t("ai.run.left.title")}</h2>
+                    {/* 读不到会话记录时说不出留下了几个，不写个数 */}
+                    {!view.noRecords && <span className="cz-run-sum">{t("ai.run.left.sum", { n: shownLeftProcs.length, size: human(leftSize) })}</span>}
+                  </div>
+                  {view.noRecords ? <p className="st-empty">{t("ai.run.left.noRecords")}</p>
+                    : shownGroups.length === 0 ? <p className="st-empty">{t("ai.run.left.none")}</p>
+                    : shownGroups.map(groupBlock)}
+                </section>
+              )}
+            </>
+          )}
         </>
       )}
       {view && (

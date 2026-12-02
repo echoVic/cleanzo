@@ -3,17 +3,18 @@ import type { TrashReminderConfig, TrashReminderState } from "../../mygo";
 import { Checkbox } from "../../ui/components/checkbox";
 import { useT } from "../../ui/i18n-react";
 
-export function TrashReminderControls({ state, busy, onChange }: {
+export function TrashReminderControls({ state, busy, onChange, highlighted }: {
   state: TrashReminderState;
   busy: boolean;
   onChange: (config: TrashReminderConfig) => void;
+  highlighted?: boolean;
 }) {
   const t = useT();
   if (!state.supported) return null;
   const { config } = state;
-  return <section className="settings-section">
+  return <section className="settings-section" id="settings-trash">
     <h2>{t("settings.trash.title")}</h2>
-    <div className="setting-block card">
+    <div className={highlighted ? "setting-block card settings-hl" : "setting-block card"}>
       <div className="setting-row setting-stack">
         <label className="check">
           <Checkbox checked={config.enabled} disabled={busy}

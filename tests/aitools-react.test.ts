@@ -964,3 +964,16 @@ test("errText says each worktree failure code in words", async () => {
   const { errText } = await import("../src/shared");
   for (const code of ["wt-changed", "wt-git", "wt-trash"] as const) expect(errText(code)).toBe(t(`ai.wt.fail.${code}`));
 });
+
+test("partitionAITools promotes recently used tools and folds overflow beyond 4 items", async () => {
+  const { partitionAITools } = await import("../src/react/ai/entry");
+  const installed = ["claude", "codex", "trae", "orca", "zcode", "opencode", "agy"];
+  expect(partitionAITools(installed, ["agy", "zcode"])).toEqual({
+    primary: ["agy", "zcode", "claude", "codex"],
+    overflow: ["trae", "orca", "opencode"],
+  });
+  expect(partitionAITools(["claude", "codex"], ["codex"])).toEqual({
+    primary: ["codex", "claude"],
+    overflow: [],
+  });
+});

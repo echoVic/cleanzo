@@ -13,7 +13,7 @@ import { NumberTicker } from "../../ui/motion/NumberTicker";
 import { usePresence, Leave } from "../../ui/motion/presence";
 import { useFlip } from "../../ui/motion/flip";
 import { flyText, type Box } from "../../ui/motion/fly";
-import { dur, play } from "../../ui/motion/motion";
+import { dur, play, scrollBehavior } from "../../ui/motion/motion";
 import { useT, type DictKey } from "../../ui/i18n-react";
 import { baseName, displayPath, errText, human, setNavBusy, toast } from "../../shared";
 import { requestAppsFilter } from "../apps/entry";
@@ -89,7 +89,12 @@ function Tag({ text, kind = "dim" }: { text: string; kind?: string }) {
   return <span className={`tag ${kind}`}>{text}</span>;
 }
 
-export function CleanPage() {
+export interface CleanFocus {
+  group: string;
+  nonce: number;
+}
+
+export function CleanPage({ focus }: { focus?: CleanFocus }) {
   const t = useT();
 
   const [st, setSt] = React.useState<ScanState>({ items: [], pending: new Set(), sel: emptySel() });
@@ -333,10 +338,45 @@ export function CleanPage() {
     }
   }, [t, loadDisk, loadHistory]);
 
+  const pendingGroupRef = React.useRef<string>("");
+  const lastFocusNonceRef = React.useRef(0);
+  const [hlGroup, setHlGroup] = React.useState<string | null>(null);
+  const hlGroupTimerRef = React.useRef<number | undefined>(undefined);
   const stopScan = React.useCallback(() => {
     stoppedScanRef.current = true;
     chanRef.current?.close();
   }, []);
+
+  // 从状态页系统数据卡带组跳进来：待扫时自动触发扫描；扫描就绪时展开、滚入并高亮对应分组 900ms。
+  React.useEffect(() => {
+    if (!focus?.group || focus.nonce === 0 || focus.nonce === lastFocusNonceRef.current) return;
+    lastFocusNonceRef.current = focus.nonce;
+    pendingGroupRef.current = focus.group;
+    setCollapsed((prev) => {
+      if (!prev.has(focus.group)) return prev;
+      const next = new Set(prev);
+      next.delete(focus.group);
+      return next;
+    });
+    if (phaseRef.current === "idle") void startScan();
+  }, [focus?.group, focus?.nonce, startScan]);
+
+  React.useEffect(() => {
+    const target = pendingGroupRef.current;
+    if (!target || phase !== "scanned") return;
+    const el = document.querySelector<HTMLElement>(`#clean-react-root .junk-group[data-group="${CSS.escape(target)}"]`);
+    if (!el) {
+      pendingGroupRef.current = "";
+      return;
+    }
+    pendingGroupRef.current = "";
+    el.scrollIntoView?.({ behavior: scrollBehavior(), block: "nearest" });
+    setHlGroup(target);
+    window.clearTimeout(hlGroupTimerRef.current);
+    hlGroupTimerRef.current = window.setTimeout(() => setHlGroup(null), 900);
+  }, [phase, st.items]);
+
+  React.useEffect(() => () => window.clearTimeout(hlGroupTimerRef.current), []);
 
   // ---- 确认与清理流 ----
 
@@ -988,7 +1028,7 @@ export function CleanPage() {
             const rest = split?.rest ?? [];
             return (
               <Leave key={key} leaving={leaving}>
-              <section className="junk-group cz-enter" style={{ "--cz-i": Math.min(index, 6) } as React.CSSProperties}>
+              <section data-group={g} className={`junk-group cz-enter${hlGroup === g ? " cz-hl" : ""}`} style={{ "--cz-i": Math.min(index, 6) } as React.CSSProperties}>
                 <div className="junk-group-head">
                   <TriCheck
                     checked={gState === "checked"}

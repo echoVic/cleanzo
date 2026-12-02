@@ -379,3 +379,38 @@ test("settings page shows Keep Awake card on Windows even without menu bar", asy
     env.restore();
   }
 });
+
+test("settings page renders quick-jump section pills, live Keep Awake pill, and model folder badge", async () => {
+  const { setLang } = await import("./setup-dom");
+  setLang("en");
+  const { changes, textOf } = await import("./page-harness");
+  const { SettingsPage } = await import("../src/react/settings/SettingsPage");
+  const { settingsApi } = await import("../src/react/settings/api");
+  const { growthApi } = await import("../src/react/growth/api");
+  const { t } = await import("../src/i18n");
+  const env = changes();
+  try {
+    const futureUntil = Math.floor(Date.now() / 1000) + 3700;
+    env.spy(settingsApi, "getSettings").mockImplementation(async () => settings());
+    env.spy(settingsApi, "info").mockImplementation(async () => ({ version: "1.0.0" }) as never);
+    env.spy(settingsApi, "fullDiskAccess").mockImplementation(async () => true);
+    env.spy(settingsApi, "getTheme").mockImplementation(async () => "system");
+    env.spy(settingsApi, "growthSummary").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "menuBar").mockImplementation(async () => ({ supported: true, items: ["cpu"], available: ["cpu"] }) as never);
+    env.spy(settingsApi, "trashReminder").mockImplementation(async () => ({ supported: false }) as never);
+    env.spy(settingsApi, "onMenuBarUpdated").mockImplementation(() => () => {});
+    env.spy(settingsApi, "awake").mockImplementation(async () => ({ supported: true, active: true, until: futureUntil }));
+    env.spy(settingsApi, "onAwakeUpdated").mockImplementation(() => () => {});
+    env.spy(growthApi, "onUpdated").mockImplementation(() => () => {});
+
+    const page = env.page(SettingsPage, { callbacks: { changeLanguage: async () => {} }, session: 0 });
+    await page.settle();
+
+    expect(page.text()).toContain(t("settings.modelFoldersBadge"));
+    const pills = page.all().filter((el) => typeof el.props.className === "string" && el.props.className.includes("settings-nav-pill"));
+    expect(pills.map((p) => textOf(p))).toContain(t("nav.aispace"));
+    const livePill = page.find((el) => typeof el.props.className === "string" && el.props.className.includes("settings-awake-pill"));
+    expect(livePill).toBeDefined();
+    expect(textOf(livePill!)).toContain("left");
+  } finally { env.restore(); }
+});

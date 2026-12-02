@@ -1,13 +1,14 @@
 // React 系统状态页与原生导航的桥接：main.ts 调 showReactStatus(active) 即可，不直接接触 React。
+import type { AISpaceFilter } from "../aispace/entry";
 import type { ProcessTab } from "../process/format";
 import { mountStatus } from "./mount";
 
-const goClean: { fn: () => void } = { fn: () => {} };
+const goClean: { fn: (focusGroup?: string) => void } = { fn: () => {} };
 const goProcess: { fn: (tab: ProcessTab, focusKey?: string) => void } = { fn: () => {} };
-const goAISpace: { fn: () => void } = { fn: () => {} };
+const goAISpace: { fn: (focusFilter?: AISpaceFilter) => void } = { fn: () => {} };
 
-/** 告警 / 磁盘卡的「去清理」：与点侧栏「垃圾清理」同一条路径（main.ts 注入）。 */
-export function setGoCleanHandler(fn: () => void) {
+/** 告警 / 磁盘卡 / 系统数据卡的「去清理」：与点侧栏「垃圾清理」同一条路径，可选定目标分组（main.ts 注入）。 */
+export function setGoCleanHandler(fn: (focusGroup?: string) => void) {
   goClean.fn = fn;
 }
 
@@ -16,8 +17,8 @@ export function setGoProcessHandler(fn: (tab: ProcessTab, focusKey?: string) => 
   goProcess.fn = fn;
 }
 
-/** 概览页「AI 与开发工具」入口带：打开 AI 空间页（main.ts 注入）。 */
-export function setGoAISpaceHandler(fn: () => void) {
+/** 概览页入口或系统数据卡：打开 AI 空间页，可选定筛选（main.ts 注入）。 */
+export function setGoAISpaceHandler(fn: (focusFilter?: AISpaceFilter) => void) {
   goAISpace.fn = fn;
 }
 
@@ -31,9 +32,9 @@ export function showReactStatus(active: boolean) {
     mountStatus(
       el,
       active,
-      () => goClean.fn(),
+      (focusGroup) => goClean.fn(focusGroup),
       (tab, focusKey) => goProcess.fn(tab, focusKey),
-      () => goAISpace.fn(),
+      (focusFilter) => goAISpace.fn(focusFilter),
     );
   }
 }

@@ -375,6 +375,13 @@ async function growthSettingsHarness(snapshot: GrowthState, menuBarItems: string
   const previous = { document: globalThis.document, window: globalThis.window };
   const changed = (before: readonly unknown[] | undefined, after: readonly unknown[] | undefined) =>
     !before || !after || before.length !== after.length || before.some((v, i) => !Object.is(v, after[i]));
+  const useEffect = (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+    const slot = slots[cursor++] ??= {};
+    if (changed(slot.deps, deps)) {
+      slot.deps = deps;
+      pending.push(() => { slot.cleanup?.(); slot.cleanup = effect() || undefined; });
+    }
+  };
   const spies = [
     spyOn(React, "useState").mockImplementation((initial?: unknown) => {
       const slot = slots[cursor++] ??= { value: typeof initial === "function" ? initial() : initial };
@@ -392,13 +399,13 @@ async function growthSettingsHarness(snapshot: GrowthState, menuBarItems: string
       if (changed(slot.deps, deps)) { slot.value = fn; slot.deps = deps; }
       return slot.value as never;
     }),
-    spyOn(React, "useEffect").mockImplementation((effect, deps) => {
+    spyOn(React, "useMemo").mockImplementation(((fn: () => unknown, deps: readonly unknown[]) => {
       const slot = slots[cursor++] ??= {};
-      if (changed(slot.deps, deps)) {
-        slot.deps = deps;
-        pending.push(() => { slot.cleanup?.(); slot.cleanup = effect() || undefined; });
-      }
-    }),
+      if (changed(slot.deps, deps)) { slot.value = fn(); slot.deps = deps; }
+      return slot.value;
+    }) as never),
+    spyOn(React, "useEffect").mockImplementation(useEffect as never),
+    spyOn(React, "useLayoutEffect").mockImplementation(useEffect as never),
     spyOn(React, "useSyncExternalStore").mockImplementation((_subscribe, get) => get()),
     spyOn(settingsApi, "getSettings").mockResolvedValue({ disabledGroups: [], ignored: [], custom: [] }),
     spyOn(settingsApi, "info").mockResolvedValue({ version: "test" } as never),
@@ -431,8 +438,8 @@ async function growthSettingsHarness(snapshot: GrowthState, menuBarItems: string
     }),
   ];
   Object.assign(globalThis, {
-    document: { querySelectorAll: () => [], querySelector: (selector: string) => selector === "#toast" ? toast : null },
-    window: { addEventListener() {}, removeEventListener() {}, setTimeout: () => 0 },
+    document: { querySelectorAll: () => [], getElementById: () => null, querySelector: (selector: string) => selector === "#toast" ? toast : null },
+    window: { addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {} },
   });
   function nodes(node: React.ReactNode): React.ReactElement<Record<string, any>>[] {
     if (Array.isArray(node)) return node.flatMap(nodes);

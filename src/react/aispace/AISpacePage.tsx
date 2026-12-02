@@ -8,8 +8,11 @@ import { Card } from "../../ui/components/card";
 import { Checkbox } from "../../ui/components/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../ui/components/dialog";
 import { useT, type DictKey } from "../../ui/i18n-react";
+import { Collapse } from "../../ui/motion/Collapse";
+import { useIndicator } from "../../ui/motion/indicator";
 import { errText, human, toast } from "../../shared";
 import { aiSpaceApi } from "./api";
+import type { AISpaceFocus } from "./entry";
 import { MCPPanel } from "./MCPPanel";
 import { cleanReport, cleanToastText, partKey, pickable, pickedBytes, relTime, rowsChecked, selectionsFor, splitParts, toggleRows, type CleanReport, type PartRow, type Picks } from "./selection";
 
@@ -27,10 +30,15 @@ function partName(t: (key: DictKey) => string, part: AIPart): string {
   return s === key ? part.id : s;
 }
 
-export function AISpacePage() {
+export function AISpacePage({ focus }: { focus?: AISpaceFocus }) {
   const t = useT();
   const [tab, setTab] = React.useState("space");
-  const trigger = "rounded-md px-3 py-1.5 text-sm text-muted data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm";
+  const tabsRef = React.useRef<HTMLDivElement>(null);
+  const tabIndicator = useIndicator(tabsRef, '[data-state="active"]');
+  const trigger = "relative z-[1] rounded-md px-3 py-1.5 text-sm text-muted transition-colors data-[state=active]:text-foreground";
+  React.useEffect(() => {
+    if (focus?.nonce && focus.nonce > 0) setTab("space");
+  }, [focus?.nonce]);
   return (
     <TabsRoot value={tab} onValueChange={setTab} className="cz-react">
       <header className="view-head">
@@ -39,19 +47,20 @@ export function AISpacePage() {
           <p className="muted">{t(tab === "mcp" ? "mcp.subtitle" : "aispace.sub")}</p>
         </div>
         <div className="head-actions">
-          <TabsList aria-label={t("nav.aispace")} className="flex gap-0.5 rounded-lg bg-bg-subtle p-0.5">
+          <TabsList ref={tabsRef} aria-label={t("nav.aispace")} className="relative flex gap-0.5 rounded-lg bg-bg-subtle p-0.5">
+            <span aria-hidden="true" className="cz-seg-thumb" style={tabIndicator} />
             <TabsTrigger className={trigger} value="space">{t("aispace.tab.space")}</TabsTrigger>
             <TabsTrigger className={trigger} value="mcp">MCP</TabsTrigger>
           </TabsList>
         </div>
       </header>
-      <TabsContent value="space" forceMount hidden={tab !== "space"}><SpaceOverview /></TabsContent>
+      <TabsContent value="space" forceMount hidden={tab !== "space"}><SpaceOverview focus={focus} /></TabsContent>
       <TabsContent value="mcp">{tab === "mcp" && <MCPPanel />}</TabsContent>
     </TabsRoot>
   );
 }
 
-function SpaceOverview() {
+function SpaceOverview({ focus }: { focus?: AISpaceFocus }) {
   const t = useT();
   const [phase, setPhase] = React.useState<Phase>("idle");
   const [error, setError] = React.useState<string | null>(null);
@@ -66,6 +75,12 @@ function SpaceOverview() {
   const [busy, setBusy] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [done, setDone] = React.useState<CleanReport | null>(null);
+  const [cardHl, setCardHl] = React.useState(false);
+  const filterBarRef = React.useRef<HTMLDivElement>(null);
+  const filterThumb = useIndicator(filterBarRef, '[aria-pressed="true"]');
+  const phaseRef = React.useRef(phase);
+  phaseRef.current = phase;
+  const lastFocusNonce = React.useRef(0);
 
   const now = scannedAt || Math.floor(Date.now() / 1000);
 
@@ -150,6 +165,19 @@ function SpaceOverview() {
       setPhase("idle");
     }
   }, []);
+
+  React.useEffect(() => {
+    if (!focus || focus.nonce === 0 || focus.nonce === lastFocusNonce.current) return;
+    lastFocusNonce.current = focus.nonce;
+    setFilter(focus.filter);
+    if (phaseRef.current === "idle") {
+      void scan();
+      return;
+    }
+    setCardHl(true);
+    const id = window.setTimeout(() => setCardHl(false), 900);
+    return () => window.clearTimeout(id);
+  }, [focus, scan]);
 
   const toggleSource = (s: AIModelSource, on: boolean) => {
     setPickedModels((m) => {
@@ -319,7 +347,7 @@ function SpaceOverview() {
               expanded={expanded.has(key)}
               onExpand={() => toggleExpand(key)}
             />
-            {expanded.has(key) && (
+            <Collapse open={expanded.has(key)}>
               <div className="border-t border-dashed border-border px-4 pb-2 pt-1 pl-[70px]">
                 {s.models.map((m) => (
                   <div key={m.path} className="flex items-center gap-2 py-1 text-[12.5px]">
@@ -330,7 +358,7 @@ function SpaceOverview() {
                   </div>
                 ))}
               </div>
-            )}
+            </Collapse>
           </div>
         ),
       });
@@ -372,7 +400,7 @@ function SpaceOverview() {
               expanded={expanded.has(key)}
               onExpand={() => toggleExpand(key)}
             />
-            {expanded.has(key) && (
+            <Collapse open={expanded.has(key)}>
               <div className="border-t border-dashed border-border px-4 pb-2 pt-1 pl-[70px]">
                 {groups.map(({ r, g }) => {
                   const locked = g.recent > 0;
@@ -392,7 +420,7 @@ function SpaceOverview() {
                     runningLabel={t("aispace.running")} last={relTime(r.part.last, now, t)} />
                 ))}
               </div>
-            )}
+            </Collapse>
           </div>
         ),
       });
@@ -428,7 +456,7 @@ function SpaceOverview() {
                 expanded={expanded.has(key)}
                 onExpand={() => toggleExpand(key)}
               />
-              {expanded.has(key) && (
+              <Collapse open={expanded.has(key)}>
                 <div className="border-t border-dashed border-border px-4 pb-2 pt-1 pl-[70px]">
                   {tools.map((x) => (
                     <div key={x.toolName} className="flex items-center gap-2 py-1 text-[12.5px]">
@@ -438,7 +466,7 @@ function SpaceOverview() {
                     </div>
                   ))}
                 </div>
-              )}
+              </Collapse>
             </div>
           </React.Fragment>
         ),
@@ -464,14 +492,14 @@ function SpaceOverview() {
                 expanded={expanded.has(key)}
                 onExpand={() => toggleExpand(key)}
               />
-              {expanded.has(key) && (
+              <Collapse open={expanded.has(key)}>
                 <div className="border-t border-dashed border-border px-4 pb-2 pt-1 pl-[70px]">
                   {optionalRows.map((r) => (
                     <PartLine key={partKey(r)} row={r} name={`${r.tool.name} · ${partName(t, r.part)}`} picks={picks} onToggle={(on) => toggleParts([r], on)}
                       runningLabel={t("aispace.running")} last={relTime(r.part.last, now, t)} />
                   ))}
                 </div>
-              )}
+              </Collapse>
             </div>
           </React.Fragment>
         ),
@@ -507,25 +535,35 @@ function SpaceOverview() {
           </div>
         </div>
         <div className="mt-3 flex h-[10px] w-full overflow-hidden rounded-[5px] bg-bg-subtle">
-          <i style={{ width: `${total > 0 ? (modelTotal / total) * 100 : 0}%`, background: "var(--accent-solid)" }} />
-          <i style={{ width: `${total > 0 ? (sessionTotal / total) * 100 : 0}%`, background: "var(--warn)" }} />
-          <i style={{ width: `${total > 0 ? ((cacheTotal + optionalTotal) / total) * 100 : 0}%`, background: "var(--muted)" }} />
+          <i className="transition-[width] duration-300 ease-out" style={{ width: `${total > 0 ? (modelTotal / total) * 100 : 0}%`, background: "var(--accent-solid)" }} />
+          <i className="transition-[width] duration-300 ease-out" style={{ width: `${total > 0 ? (sessionTotal / total) * 100 : 0}%`, background: "var(--warn)" }} />
+          <i className="transition-[width] duration-300 ease-out" style={{ width: `${total > 0 ? ((cacheTotal + optionalTotal) / total) * 100 : 0}%`, background: "var(--muted)" }} />
         </div>
         <div className="mt-2 text-xs text-muted">{t("aispace.hint")}</div>
       </Card>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        {(["all", "models", "sessions", "caches"] as Filter[]).map((f) => (
-          <Button key={f} size="sm" variant={filter === f ? "default" : "ghost"} onClick={() => setFilter(f)}>
-            {t(`aispace.filter.${f}` as never)} {f === "all" ? counts.models + counts.sessions + counts.caches : counts[f]}
-          </Button>
-        ))}
+        <div ref={filterBarRef} className="cz-run-filter" role="group" aria-label={t("aispace.tab.space")}>
+          <span aria-hidden="true" className="cz-seg-thumb" style={filterThumb} />
+          {(["all", "models", "sessions", "caches"] as Filter[]).map((f) => (
+            <button
+              key={f}
+              type="button"
+              className="cz-run-fbtn"
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+            >
+              <span>{t(`aispace.filter.${f}` as never)}</span>
+              <b className="num">{f === "all" ? counts.models + counts.sessions + counts.caches : counts[f]}</b>
+            </button>
+          ))}
+        </div>
       </div>
 
       {rows.length === 0 ? (
         <div className="empty">{t("aispace.empty")}</div>
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={cardHl ? "overflow-hidden cz-hl" : "overflow-hidden"}>
           <div className="flex items-center gap-3 border-b border-border px-4 py-2.5 text-xs text-muted">
             <span className="w-[16px]" />
             <span className="flex-1">{t("aispace.col.source")}</span>
@@ -637,7 +675,22 @@ function RowLine({ checked, onToggle, name, badge, path, sub, last, size, expand
       <span className="w-[110px] whitespace-nowrap text-right text-xs text-muted tabular-nums">{last}</span>
       <span className="w-[70px] text-right text-xs tabular-nums">{size}</span>
       <button type="button" className="w-[24px] cursor-pointer text-center text-muted" onClick={onExpand} disabled={!onExpand} aria-label={name}>
-        {onExpand ? (expanded ? "⌄" : "›") : ""}
+        {onExpand && (
+          <svg
+            className={expanded ? "ai-row-chev open" : "ai-row-chev"}
+            viewBox="0 0 24 24"
+            width="14"
+            height="14"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        )}
       </button>
     </div>
   );
