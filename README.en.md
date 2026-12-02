@@ -4,7 +4,7 @@
 
 **A macOS / Windows cleaner that shows how much space AI and developer tools take, and lets you get it back.**
 
-Free and open source (MIT) · a single native Go binary, installer about 6 MB · no administrator rights · no account, no telemetry · every item is listed before anything is deleted, and you can stop at any time
+Free and open source (MIT) · a single native Go binary, installer about 10 MB · no administrator rights · no account, no telemetry · every item is listed before anything is deleted, and you can stop at any time
 
 [![Release](https://img.shields.io/github/v/release/echoVic/cleanzo?label=release&color=2ea043)](https://github.com/echoVic/cleanzo/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
