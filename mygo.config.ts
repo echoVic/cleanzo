@@ -2,12 +2,12 @@ import { defineConfig } from "mygo-cli";
 
 // The one place the version lives: the app reads it at run time, and the
 // disk image's volume carries it, so mounted versions are told apart.
-const version = "0.7.0";
+const version = "0.7.1";
 
 export default defineConfig({
   name: "Cleanzo",
   // Names the disk image, the Windows installer and the update archives
-  // (cleanzo-<version>-arm64.dmg, cleanzo-setup-<version>-amd64.exe). Keep
+  // (cleanzo-<version>-<arch>.dmg, cleanzo-setup-<version>-amd64.exe). Keep
   // it: installed apps update through files named after it.
   slug: "cleanzo",
   identifier: "com.cleanzo.app",
@@ -33,8 +33,9 @@ export default defineConfig({
   // stays ad hoc. The profile is from `xcrun notarytool store-credentials`.
   macos: {
     dmgTitle: `Cleanzo ${version}`,
+    minimumSystemVersion: "13.0",
     signingIdentity: "Developer ID Application: Zijie Hu (8LH7PFQJ89)",
-    notarize: { keychainProfile: "notary" },
+    notarize: { keychainProfile: process.env.MACOS_NOTARY_PROFILE || "notary" },
   },
   // Windows 签名：certificate（密码 MYGO_WINDOWS_CERTIFICATE_PASSWORD）或 signCommand。
   windows: {},

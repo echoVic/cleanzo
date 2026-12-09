@@ -8,14 +8,14 @@ Free and open source (MIT) · a single native Go binary, installer about 10 MB �
 
 [![Release](https://img.shields.io/github/v/release/echoVic/cleanzo?label=release&color=2ea043)](https://github.com/echoVic/cleanzo/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![macOS 12+ Apple Silicon](https://img.shields.io/badge/macOS-12%2B%20Apple%20Silicon-black)
+![macOS 13+ Apple silicon and Intel](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon%20%7C%20Intel-black)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6)
 
 ![Junk cleanup: items grouped, selected, and confirmed](docs/screenshots/0.7.0/clean-light.png)
 
 ## Install
 
-On macOS, use Homebrew:
+On Apple silicon Macs, you can also use Homebrew:
 
 ```sh
 brew install --cask echoVic/tap/cleanzo
@@ -23,7 +23,7 @@ brew install --cask echoVic/tap/cleanzo
 
 Or download from [Releases](https://github.com/echoVic/cleanzo/releases):
 
-- **macOS 12+ (Apple silicon)**: `cleanzo-<version>-arm64.dmg`; open it and drag Cleanzo into Applications. Signed with a Developer ID and notarized by Apple.
+- **macOS 13+**: Download `cleanzo-<version>-arm64.dmg` for Apple silicon or `cleanzo-<version>-amd64.dmg` for Intel. Open the DMG and drag Cleanzo into Applications. The DMGs are signed with a Developer ID and notarized by Apple.
 - **Windows 10/11 x64**: `cleanzo-setup-<version>-amd64.exe`, installed per user. It needs WebView2 (included in Windows 11). The installer isn't signed, so SmartScreen may warn; choose More info → Run anyway.
 
 ## Features

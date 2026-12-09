@@ -8,14 +8,14 @@
 
 [![Release](https://img.shields.io/github/v/release/echoVic/cleanzo?label=release&color=2ea043)](https://github.com/echoVic/cleanzo/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![macOS 12+ Apple Silicon](https://img.shields.io/badge/macOS-12%2B%20Apple%20Silicon-black)
+![macOS 13+ Apple 芯片与 Intel](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon%20%7C%20Intel-black)
 ![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D6)
 
 ![垃圾清理：按分组列出可清理的内容，勾选后确认](docs/screenshots/0.7.0/clean-light.png)
 
 ## 安装
 
-macOS 可以用 Homebrew：
+Apple 芯片 Mac 也可以用 Homebrew：
 
 ```sh
 brew install --cask echoVic/tap/cleanzo
@@ -23,7 +23,7 @@ brew install --cask echoVic/tap/cleanzo
 
 也可以从 [Releases](https://github.com/echoVic/cleanzo/releases) 下载：
 
-- **macOS 12+（Apple 芯片）**：`cleanzo-<版本>-arm64.dmg`，打开后拖进「应用程序」。已用 Developer ID 签名并经 Apple 公证。
+- **macOS 13+**：Apple 芯片下载 `cleanzo-<版本>-arm64.dmg`，Intel 芯片下载 `cleanzo-<版本>-amd64.dmg`。打开后将 Cleanzo 拖进「应用程序」。DMG 已用 Developer ID 签名并经 Apple 公证。
 - **Windows 10/11 x64**：`cleanzo-setup-<版本>-amd64.exe`，按用户安装。需要 WebView2（Windows 11 自带）；安装包未签名时 SmartScreen 可能提示，选「更多信息」→「仍要运行」。
 
 ## 功能

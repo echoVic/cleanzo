@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "mygo dev",
     "build": "mygo build",
+    "build:macos": "mygo build -platform darwin/arm64,darwin/amd64",
     "build:windows": "mygo build -platform windows/amd64",
     "generate": "mygo generate",
     "generate:icon": "sh scripts/generate-icon.sh",
