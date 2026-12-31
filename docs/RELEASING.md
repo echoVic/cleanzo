@@ -20,7 +20,7 @@ MYGO_UPDATER_PRIVATE_KEY="$(cat <私钥文件>)" bun run build:macos
 检查产物：
 
 ```sh
-version=0.7.1
+version=0.7.2
 for arch in arm64 amd64; do
   spctl -a -vvv -t exec "build/darwin-$arch/Cleanzo.app"
   xcrun stapler validate "build/darwin-$arch/cleanzo-$version-$arch.dmg"
