@@ -176,7 +176,7 @@ func validateCustomFolders(folders []CustomFolder) ([]CustomFolder, error) {
 			return nil, err
 		}
 		c.Path = filepath.Clean(abs)
-		if c.Enabled && !safeToClean(c.Path) {
+		if c.Enabled && !safeCustomPath(c.Path) {
 			return nil, codeError{Code: "folder-protected", Args: []string{c.Path}}
 		}
 		key := canonical(c.Path)

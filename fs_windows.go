@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -325,4 +326,216 @@ func userPickable(path string) bool {
 	}
 
 	return true
+}
+
+// windowsDriveFixed reports whether path sits on a local fixed drive.
+func windowsDriveFixed(path string) bool {
+	vol := filepath.VolumeName(path)
+	if vol == "" {
+		return false
+	}
+	root, err := windows.UTF16PtrFromString(vol + string(filepath.Separator))
+	return err == nil && getDriveType(root) == windows.DRIVE_FIXED
+}
+
+// platformCustomPath checks a custom folder path: in-home paths keep platformCleanPath;
+// external paths must sit on a local fixed drive with no reparse or placeholder components.
+func platformCustomPath(path string) bool {
+	if !windowsLocalPath(path) {
+		return false
+	}
+	abs := filepath.Clean(path)
+	rawHome := filepath.Clean(homeDir())
+	home := resolvePath(homeDir())
+	inProfile := (rawHome != "" && within(abs, rawHome)) || (home != "" && within(abs, home))
+	if !inProfile && home != "" {
+		prefix := filepath.VolumeName(abs) + string(filepath.Separator)
+		if relative, err := filepath.Rel(prefix, abs); err == nil {
+			for _, part := range strings.Split(relative, string(filepath.Separator)) {
+				prefix = filepath.Join(prefix, part)
+				if resolved := resolvePath(prefix); resolved != "" && strings.EqualFold(resolved, home) {
+					inProfile = true
+					break
+				}
+			}
+		}
+	}
+	if inProfile {
+		return platformCleanPath(path)
+	}
+	prefix := filepath.VolumeName(abs) + string(filepath.Separator)
+	relative, err := filepath.Rel(prefix, abs)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return false
+	}
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		prefix = filepath.Join(prefix, part)
+		info, err := windowsPathLstat(prefix)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			return false
+		}
+		if !windowsEntrySafe(info) {
+			return false
+		}
+	}
+	final := resolvePath(abs)
+	return final != "" && windowsLocalPath(final) && windowsDriveFixed(final)
+}
+
+// platformCustomTraversalBlocked rejects links along an external Windows path.
+func platformCustomTraversalBlocked(abs string, stat func(string) (fs.FileInfo, error)) bool {
+	if !windowsLocalPath(abs) {
+		return true
+	}
+	prefix := filepath.VolumeName(abs) + string(filepath.Separator)
+	relative, err := filepath.Rel(prefix, abs)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return true
+	}
+	for _, part := range strings.Split(relative, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		prefix = filepath.Join(prefix, part)
+		info, err := stat(prefix)
+		if err != nil {
+			return !errors.Is(err, fs.ErrNotExist)
+		}
+		if info.Mode()&linkModes != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+var externalProtectionCache struct {
+	sync.Mutex
+	values [10]string
+	valid  bool
+	trees  []string
+}
+
+// windowsExternalProtections returns protected root dirs and subtrees for external custom folders.
+func windowsExternalProtections() (dirs, trees []string) {
+	env := environmentProtections()
+	dirs = append([]string(nil), env.dirs...)
+	trees = append([]string(nil), env.trees...)
+	values := [10]string{
+		statusWindowsRoot,
+		os.Getenv("SystemRoot"),
+		os.Getenv("WINDIR"),
+		os.Getenv("ProgramFiles"),
+		os.Getenv("ProgramFiles(x86)"),
+		os.Getenv("ProgramW6432"),
+		os.Getenv("ProgramData"),
+		os.Getenv("ALLUSERSPROFILE"),
+		os.Getenv("PUBLIC"),
+		configPath(),
+	}
+	externalProtectionCache.Lock()
+	defer externalProtectionCache.Unlock()
+	if externalProtectionCache.valid && externalProtectionCache.values == values {
+		return dirs, append(trees, externalProtectionCache.trees...)
+	}
+	var extra []string
+	for i, raw := range values {
+		if raw == "" {
+			continue
+		}
+		if i == 9 {
+			raw = filepath.Dir(raw)
+		}
+		target := ""
+		if resolved := protectionResolver(raw); resolved != "" {
+			target = resolved
+		} else if windowsLocalPath(raw) {
+			target = filepath.Clean(raw)
+		}
+		if target != "" {
+			extra = append(extra, strings.ToLower(target))
+		}
+	}
+	externalProtectionCache.values, externalProtectionCache.trees, externalProtectionCache.valid = values, extra, true
+	return dirs, append(trees, extra...)
+}
+
+// platformExternalSafe checks an external resolved lower-cased Windows path against system and env protections.
+func platformExternalSafe(path, home string) bool {
+	if statusWindowsRoot == "" {
+		return false
+	}
+	winRoot := protectionResolver(statusWindowsRoot)
+	if winRoot == "" && windowsLocalPath(statusWindowsRoot) {
+		winRoot = filepath.Clean(statusWindowsRoot)
+	}
+	if winRoot == "" {
+		return false
+	}
+	dirs, trees := windowsExternalProtections()
+	return windowsExternalSafe(path, home, winRoot, dirs, trees)
+}
+
+// platformCustomRemovalSafe checks custom folder entries before trashing, keeping nested boundaries intact.
+func platformCustomRemovalSafe(path string, contexts ...context.Context) bool {
+	ctx := context.Background()
+	if len(contexts) > 0 && contexts[0] != nil {
+		ctx = contexts[0]
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	resolved := resolvePath(path)
+	home := strings.ToLower(resolvePath(homeDir()))
+	if resolved != "" && home != "" && within(strings.ToLower(resolved), home) {
+		return platformRemovalSafe(path, ctx)
+	}
+	if !platformCustomPath(path) {
+		return false
+	}
+	root := strings.ToLower(resolved)
+	if root == "" || !safeCustomResolved(root) {
+		return false
+	}
+	dirs, trees := windowsExternalProtections()
+	path = filepath.Clean(path)
+	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			if p == path && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if !windowsEntrySafe(info) {
+			return fs.ErrPermission
+		}
+		key := root + strings.ToLower(p[len(path):])
+		if appLibrary(filepath.Base(key)) {
+			return fs.ErrPermission
+		}
+		for _, dir := range dirs {
+			if key == dir || within(dir, key) {
+				return fs.ErrPermission
+			}
+		}
+		for _, tree := range trees {
+			if within(key, tree) || within(tree, key) {
+				return fs.ErrPermission
+			}
+		}
+		return nil
+	})
+	return err == nil
 }

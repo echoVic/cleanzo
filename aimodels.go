@@ -207,7 +207,7 @@ func allAIModelSources() []aiModelSource {
 			continue
 		}
 		clean := filepath.Clean(abs)
-		if !safeToClean(clean) {
+		if !safeCustomPath(clean) {
 			continue
 		}
 		key := canonical(clean)
@@ -258,7 +258,7 @@ func aiModelRootDir(src aiModelSource) string {
 		return ""
 	}
 	info, err := os.Lstat(root)
-	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+	if err != nil || !info.IsDir() || info.Mode()&linkModes != 0 {
 		return ""
 	}
 	return root
@@ -747,11 +747,20 @@ func scanModelTree(ctx context.Context, root string, out *AIModelSource, minBund
 		if p == root {
 			return nil
 		}
-		if d.Type()&fs.ModeSymlink != 0 || strings.HasPrefix(d.Name(), ".") {
+		if d.Type()&linkModes != 0 || strings.HasPrefix(d.Name(), ".") {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if runtime.GOOS == "windows" {
+			info, err := d.Info()
+			if err != nil || !platformMeasureEntry(p, info) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 		}
 		rel, err := filepath.Rel(root, p)
 		if err != nil {
@@ -883,7 +892,7 @@ func aiModelEntryAt(entries []AIModelEntry, path string) (AIModelEntry, bool) {
 func cleanAIModelEntry(ctx context.Context, src aiModelSource, root string, entry AIModelEntry, r AIPartResult) AIPartResult {
 	target := entry.Path
 	info, err := os.Lstat(target)
-	if err != nil || info.Mode()&fs.ModeSymlink != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
+	if err != nil || info.Mode()&linkModes != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
 		r.Skipped = "changed"
 		return r
 	}
@@ -905,7 +914,7 @@ func cleanAIModelEntry(ctx context.Context, src aiModelSource, root string, entr
 		r.Skipped = "cancelled"
 		return r
 	}
-	if _, err := aiModelTrash(ctx, root, target); err != nil {
+	if _, err := aiModelTrash(ctx, root, target, strings.HasPrefix(src.ID, "custom:")); err != nil {
 		r.Failed = append(r.Failed, displayHome(target)+": "+err.Error())
 		return r
 	}
@@ -955,7 +964,7 @@ func cleanOllamaModel(ctx context.Context, root, modelPath string, r AIPartResul
 		r.Skipped = "cancelled"
 		return r
 	}
-	manifestSize, err := aiModelTrash(ctx, root, target)
+	manifestSize, err := aiModelTrash(ctx, root, target, false)
 	if err != nil {
 		r.Failed = append(r.Failed, displayHome(target)+": "+err.Error())
 		return r
@@ -971,7 +980,7 @@ func cleanOllamaModel(ctx context.Context, root, modelPath string, r AIPartResul
 			r.Kept++
 			continue
 		}
-		size, err := aiModelTrash(ctx, root, blob)
+		size, err := aiModelTrash(ctx, root, blob, false)
 		if err != nil {
 			r.Failed = append(r.Failed, displayHome(blob)+": "+err.Error())
 			continue
@@ -1002,19 +1011,27 @@ func aiModelInsideRoot(root, target string) bool {
 // inside it, which is right for a structural delete and wrong here. A model
 // folder may hold HuggingFace's snapshot links, and moving the folder to the
 // Trash is reversible either way.
-func aiModelTrash(ctx context.Context, root, target string) (int64, error) {
-	if !aiModelInsideRoot(root, target) || !safeToClean(target) {
+func aiModelTrash(ctx context.Context, root, target string, custom bool) (int64, error) {
+	safe := safeToClean(target)
+	if custom {
+		safe = safeCustomPath(target)
+	}
+	if !aiModelInsideRoot(root, target) || !safe {
 		return 0, errAIModelBlocked
 	}
 	info, err := os.Lstat(target)
 	if err != nil {
 		return 0, err
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
+	if info.Mode()&linkModes != 0 {
 		return 0, errAIModelBlocked
 	}
 	size := onDisk(info)
-	if err := trashWithContext(ctx, target); err != nil {
+	if custom {
+		if err := trashCustomWithContext(ctx, target); err != nil {
+			return 0, err
+		}
+	} else if err := trashWithContext(ctx, target); err != nil {
 		return 0, err
 	}
 	return size, nil

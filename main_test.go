@@ -670,6 +670,7 @@ func TestMain(m *testing.M) {
 		return os.Rename(p, dst)
 	}
 	trashWithContext = func(_ context.Context, path string) error { return trashItem(path) }
+	trashCustomWithContext = func(ctx context.Context, path string) error { return trashWithContext(ctx, path) }
 	// Nothing is read, so every worktree is in use; a test that needs
 	// another state says which folders are in use with stubWorktreeUse.
 	worktreeUse = func() worktreeUsage { return worktreeUsage{} }

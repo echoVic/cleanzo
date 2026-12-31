@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -128,3 +130,221 @@ func userPickable(string) bool { return true }
 
 // platformUsage retains the existing Darwin probes.
 func platformUsage() *usageGuard { return probeFileUsage() }
+
+const (
+	darwinMntRdonly uint32 = 0x00000001
+	darwinMntLocal  uint32 = 0x00001000
+)
+
+var (
+	darwinVolumesRoot = "/Volumes"
+	darwinSharedRoot  = "/Users/Shared"
+	darwinStatfs      = syscall.Statfs
+)
+
+var darwinProtectedVolumeDirs = map[string]bool{
+	".trashes":                 true,
+	".spotlight-v100":          true,
+	".fseventsd":               true,
+	".documentrevisions-v100":  true,
+	".temporaryitems":          true,
+	".mobilebackups":           true,
+	".vol":                     true,
+	".file":                    true,
+	".pkinstallsandboxmanager": true,
+	".pkinstallsandboxmanager-systemsoftware": true,
+	"backups.backupdb":                        true,
+	"system":                                  true,
+	"library":                                 true,
+	"applications":                            true,
+	"users":                                   true,
+	"private":                                 true,
+	"usr":                                     true,
+	"bin":                                     true,
+	"sbin":                                    true,
+	"etc":                                     true,
+	"var":                                     true,
+	"tmp":                                     true,
+	"cores":                                   true,
+	"dev":                                     true,
+	"opt":                                     true,
+	"volumes":                                 true,
+	"network":                                 true,
+}
+
+// darwinCustomAnchor matches abs against /Volumes/<vol>/<subdir> or /Users/Shared/<subdir>.
+func darwinCustomAnchor(abs string) (anchor, rel string, isVolume bool, ok bool) {
+	abs = filepath.Clean(abs)
+	rawVol, resVol := filepath.Clean(darwinVolumesRoot), resolvePath(darwinVolumesRoot)
+	for _, root := range []string{rawVol, resVol} {
+		if root == "" || !within(abs, root) {
+			continue
+		}
+		r, err := filepath.Rel(root, abs)
+		if err != nil || r == "." || r == ".." {
+			return "", "", false, false
+		}
+		parts := strings.Split(r, string(filepath.Separator))
+		if len(parts) < 2 {
+			return "", "", false, false
+		}
+		return filepath.Join(root, parts[0]), filepath.Join(parts[1:]...), true, true
+	}
+	rawShared, resShared := filepath.Clean(darwinSharedRoot), resolvePath(darwinSharedRoot)
+	for _, root := range []string{rawShared, resShared} {
+		if root == "" || !within(abs, root) {
+			continue
+		}
+		r, err := filepath.Rel(root, abs)
+		if err != nil || r == "." || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+			return "", "", false, false
+		}
+		return root, r, false, true
+	}
+	return "", "", false, false
+}
+
+// darwinVolumeWritableLocal checks via statfs that the nearest existing ancestor is local and writable.
+func darwinVolumeWritableLocal(path string) bool {
+	p := filepath.Clean(path)
+	for {
+		if _, err := os.Lstat(p); err == nil {
+			var st syscall.Statfs_t
+			if err := darwinStatfs(p, &st); err != nil {
+				return false
+			}
+			return st.Flags&darwinMntLocal != 0 && st.Flags&darwinMntRdonly == 0
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		p = parent
+	}
+}
+
+// platformCustomPath validates a custom folder path on macOS.
+func platformCustomPath(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return false
+	}
+	home := filepath.Clean(homeDir())
+	resHome := resolvePath(home)
+	if (home != "" && within(abs, home)) || (resHome != "" && within(abs, resHome)) {
+		return true
+	}
+	if allowedTemp(homeDir(), os.TempDir()) {
+		tmp := filepath.Clean(os.TempDir())
+		resTmp := resolvePath(tmp)
+		if (tmp != "" && within(abs, tmp)) || (resTmp != "" && within(abs, resTmp)) {
+			return true
+		}
+	}
+	anchor, rel, isVolume, ok := darwinCustomAnchor(abs)
+	if !ok {
+		return false
+	}
+	if isVolume {
+		info, err := os.Lstat(anchor)
+		if err == nil && info.Mode()&linkModes != 0 {
+			return false
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+		if !darwinVolumeWritableLocal(abs) {
+			return false
+		}
+	}
+	prefix := anchor
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		prefix = filepath.Join(prefix, part)
+		info, err := os.Lstat(prefix)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				break
+			}
+			return false
+		}
+		if info.Mode()&linkModes != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// platformCustomTraversalBlocked rejects links along an external macOS custom path.
+func platformCustomTraversalBlocked(abs string, stat func(string) (fs.FileInfo, error)) bool {
+	anchor, rel, isVolume, ok := darwinCustomAnchor(abs)
+	if !ok {
+		return true
+	}
+	if isVolume {
+		info, err := stat(anchor)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				return true
+			}
+		} else if info.Mode()&linkModes != 0 {
+			return true
+		}
+	}
+	prefix := anchor
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		prefix = filepath.Join(prefix, part)
+		info, err := stat(prefix)
+		if err != nil {
+			return !errors.Is(err, fs.ErrNotExist)
+		}
+		if info.Mode()&linkModes != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// platformExternalSafe checks an external resolved lower-cased macOS path.
+func platformExternalSafe(path, home string) bool {
+	if home != "" && (within(path, home) || within(home, path)) {
+		return false
+	}
+	configDir := strings.ToLower(resolvePath(filepath.Dir(configPath())))
+	if configDir != "" && (within(path, configDir) || within(configDir, path)) {
+		return false
+	}
+	volRoot := strings.ToLower(resolvePath(darwinVolumesRoot))
+	if volRoot != "" && within(path, volRoot) {
+		rel := strings.TrimPrefix(strings.TrimPrefix(path, volRoot), string(filepath.Separator))
+		if rel == "" {
+			return false
+		}
+		parts := strings.Split(rel, string(filepath.Separator))
+		if len(parts) < 2 || darwinProtectedVolumeDirs[parts[1]] || slices.ContainsFunc(parts[1:], appLibrary) {
+			return false
+		}
+		return true
+	}
+	sharedRoot := strings.ToLower(resolvePath(darwinSharedRoot))
+	if sharedRoot != "" && path != sharedRoot && within(path, sharedRoot) {
+		rel := strings.TrimPrefix(strings.TrimPrefix(path, sharedRoot), string(filepath.Separator))
+		if rel == "" {
+			return false
+		}
+		parts := strings.Split(rel, string(filepath.Separator))
+		if len(parts) < 1 || parts[0] == "" || parts[0] == "relocated items" || parts[0] == "previously relocated items" || slices.ContainsFunc(parts, appLibrary) {
+			return false
+		}
+		return true
+	}
+	return false
+}
+
+// platformCustomRemovalSafe leaves Darwin custom removal checks unchanged.
+func platformCustomRemovalSafe(string, ...context.Context) bool { return true }

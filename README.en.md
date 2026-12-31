@@ -57,7 +57,7 @@ cleanzo mcp                             # stdio MCP server
 
 ## Safety
 
-Deletion only happens inside your home directory and your temporary directory (except for the cleanup commands Homebrew runs itself). Home, `~/Library`, Documents, Desktop and other user folders are refused, as are Keychain, iCloud and other cloud sync folders, Mail, Messages, the Photos library and `~/.ssh`. Files in use, items whose usage can't be read, and running apps are skipped; anything moved to the Trash can be recovered.
+Built-in cleanup only runs inside your home directory and your temporary directory (except for the cleanup commands Homebrew runs itself). User-added custom folders and custom AI model folders may also target non-system local fixed drives (Windows) or local writable `/Volumes/<disk>/<subdir>` and `/Users/Shared/<subdir>` (macOS), while still blocking drive/volume roots, system folders, other users' files, cloud sync folders, network/removable drives and symlinks/junctions, and only ever moving contents to the Trash or Recycle Bin. Home, `~/Library`, Documents, Desktop and other user folders are refused, as are Keychain, iCloud and other cloud sync folders, Mail, Messages, the Photos library and `~/.ssh`. Files in use, items whose usage can't be read, and running apps are skipped; anything moved to the Trash can be recovered.
 
 ## Development
 

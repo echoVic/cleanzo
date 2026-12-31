@@ -155,6 +155,7 @@ type itemSpec struct {
 	roots  []string
 	cands  []junkCand
 	owners []string
+	custom bool
 }
 
 // claimSet holds the paths items have taken, in comparison form, so that
@@ -356,14 +357,18 @@ func (env junkEnv) collect(p string, age time.Duration, claims claimSet, spec *i
 
 // collectDir reads a target's entries with optional name filters.
 func (env junkEnv) collectDir(dir string, names []string, age time.Duration, claims claimSet, spec *itemSpec) {
-	if env.traversalBlocked(dir) {
+	if env.traversalBlockedFor(dir, spec.custom) {
 		spec.item.Denied = true
 		return
 	}
-	if (!safeToClean(dir) && !slices.Contains(protectedHomeDirs, strings.TrimPrefix(strings.ToLower(filepath.Clean(dir)), strings.ToLower(filepath.Clean(env.home))))) || env.protected(dir) {
+	dirOK := safeToClean(dir) || slices.Contains(protectedHomeDirs, strings.TrimPrefix(strings.ToLower(filepath.Clean(dir)), strings.ToLower(filepath.Clean(env.home))))
+	if spec.custom {
+		dirOK = safeCustomPath(dir)
+	}
+	if !dirOK || env.protected(dir) {
 		return
 	}
-	entries, err := env.readDir(dir)
+	entries, err := env.readDirFor(dir, spec.custom)
 	if err != nil {
 		spec.item.Denied = spec.item.Denied || errors.Is(err, fs.ErrPermission)
 		return
@@ -385,7 +390,11 @@ func (env junkEnv) collectDir(dir string, names []string, age time.Duration, cla
 		}
 		resolved := filepath.Join(parent, e.Name())
 		key := strings.ToLower(resolved)
-		if env.protectedKey(key) || claims.claimedKey(key) || !safeResolved(key) {
+		safeKey := safeResolved(key)
+		if spec.custom {
+			safeKey = safeCustomResolved(key)
+		}
+		if env.protectedKey(key) || claims.claimedKey(key) || !safeKey {
 			continue
 		}
 		if claims.insideKey(key) {
@@ -612,7 +621,7 @@ func expandItems(env *junkEnv) ([]itemSpec, ScanSummary) {
 		}
 	}
 	for _, folder := range env.settings.Custom {
-		if !folder.Enabled || env.traversalBlocked(folder.Path) || !safeToClean(folder.Path) || env.protected(folder.Path) {
+		if !folder.Enabled || env.customTraversalBlocked(folder.Path) || !safeCustomPath(folder.Path) || env.protected(folder.Path) {
 			continue
 		}
 		if env.safeOnly {
@@ -620,7 +629,7 @@ func expandItems(env *junkEnv) ([]itemSpec, ScanSummary) {
 			claims.claim(folder.Path)
 			continue
 		}
-		spec := itemSpec{item: JunkItem{ID: "custom:" + folder.Path, Group: string(groupCustom), Name: folder.Name, Size: -1, Default: true, Trash: true, Recovery: string(customRecovery)}}
+		spec := itemSpec{custom: true, item: JunkItem{ID: "custom:" + folder.Path, Group: string(groupCustom), Name: folder.Name, Size: -1, Default: true, Trash: true, Recovery: string(customRecovery)}}
 		spec.addRoot(*env, folder.Path)
 		env.collectDir(folder.Path, nil, 0, claims, &spec)
 		claims.claim(folder.Path)
@@ -850,7 +859,7 @@ candidates:
 		parent := filepath.Dir(c.path)
 		ok, seen := parentOK[parent]
 		if !seen {
-			ok = !env.traversalBlocked(parent)
+			ok = !env.traversalBlockedFor(parent, spec.custom)
 			parentOK[parent] = ok
 		}
 		if !ok {
@@ -1267,7 +1276,7 @@ func cleanItem(ctx context.Context, spec itemSpec, env junkEnv, paths []string, 
 	if len(paths) > 0 {
 		keys := map[string]bool{}
 		for _, path := range paths {
-			if env.traversalBlocked(path) {
+			if env.traversalBlockedFor(path, spec.custom) {
 				continue
 			}
 			key := canonical(path)
@@ -1275,7 +1284,7 @@ func cleanItem(ctx context.Context, spec itemSpec, env junkEnv, paths []string, 
 				keys[key] = true
 			}
 		}
-		spec.cands = slices.DeleteFunc(append([]junkCand(nil), spec.cands...), func(c junkCand) bool { return env.traversalBlocked(c.path) || !keys[canonical(c.path)] })
+		spec.cands = slices.DeleteFunc(append([]junkCand(nil), spec.cands...), func(c junkCand) bool { return env.traversalBlockedFor(c.path, spec.custom) || !keys[canonical(c.path)] })
 	}
 	var mu sync.Mutex
 	checking := func(path string) {
@@ -1311,7 +1320,13 @@ func cleanItem(ctx context.Context, spec itemSpec, env junkEnv, paths []string, 
 			break
 		}
 		key := canonical(e.path)
-		if !slices.ContainsFunc(spec.roots, func(root string) bool { return within(key, root) }) || !env.removable(e.path, spec.item.Trash) || !platformRemovalSafe(e.path, ctx) {
+		allowed := false
+		if spec.custom {
+			allowed = spec.item.Trash && env.customRemovable(e.path, spec.roots) && platformCustomRemovalSafe(e.path, ctx)
+		} else {
+			allowed = slices.ContainsFunc(spec.roots, func(root string) bool { return within(key, root) }) && env.removable(e.path, spec.item.Trash) && platformRemovalSafe(e.path, ctx)
+		}
+		if !allowed {
 			res.Failed = append(res.Failed, "blocked")
 			continue
 		}
@@ -1367,6 +1382,8 @@ func cleanItem(ctx context.Context, spec itemSpec, env junkEnv, paths []string, 
 		}
 		if permanent {
 			err = removeAll(e.path)
+		} else if spec.custom {
+			err = trashCustomWithContext(ctx, e.path)
 		} else {
 			err = trashWithContext(ctx, e.path)
 		}
@@ -1405,6 +1422,26 @@ func (env junkEnv) removable(path string, trash bool) bool {
 	// Temporary junk is permanently removed; trashable intentionally only accepts home paths.
 	tmp := canonical(env.tmp)
 	return !trash && within(key, tmp) && key != tmp
+}
+
+// customRemovable validates a candidate inside a user-configured custom folder.
+func (env junkEnv) customRemovable(path string, roots []string) bool {
+	key := canonical(path)
+	if !slices.ContainsFunc(roots, func(root string) bool { return key != root && within(key, root) }) {
+		return false
+	}
+	if env.customTraversalBlocked(path) || env.protectedKey(key) || !safeCustomPath(path) {
+		return false
+	}
+	home := resolvePath(env.home)
+	if home != "" && within(path, home) {
+		rel, err := filepath.Rel(home, path)
+		if err != nil {
+			return false
+		}
+		return cleanable(filepath.Join(env.home, rel))
+	}
+	return true
 }
 
 // Channel send seams let acceptance tests exercise the bound methods without a WebView.
@@ -1625,6 +1662,40 @@ func memoResolved(p string) (string, bool) {
 // readDir lists only targets whose prefixes permit traversal.
 func (env junkEnv) readDir(path string) ([]os.DirEntry, error) {
 	if env.traversalBlocked(path) {
+		return nil, fs.ErrPermission
+	}
+	return os.ReadDir(path)
+}
+
+// traversalBlockedFor selects custom or built-in traversal checks based on item origin.
+func (env junkEnv) traversalBlockedFor(path string, custom bool) bool {
+	if custom {
+		return env.customTraversalBlocked(path)
+	}
+	return env.traversalBlocked(path)
+}
+
+// customTraversalBlocked delegates in-home/temp paths to traversalBlocked and checks external custom paths directly.
+func (env junkEnv) customTraversalBlocked(path string) bool {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return true
+	}
+	envHome, envTmp := filepath.Clean(env.home), filepath.Clean(env.tmp)
+	home, tmp := resolvePath(envHome), resolvePath(envTmp)
+	if (env.home != "" && (within(abs, envHome) || (home != "" && within(abs, home)))) ||
+		(env.tmp != "" && (within(abs, envTmp) || (tmp != "" && within(abs, tmp)))) {
+		return env.traversalBlocked(path)
+	}
+	if !platformCustomPath(path) || !platformCustomPath(abs) {
+		return true
+	}
+	return platformCustomTraversalBlocked(abs, env.stat)
+}
+
+// readDirFor lists entries only when traversal is permitted for the item kind.
+func (env junkEnv) readDirFor(path string, custom bool) ([]os.DirEntry, error) {
+	if env.traversalBlockedFor(path, custom) {
 		return nil, fs.ErrPermission
 	}
 	return os.ReadDir(path)

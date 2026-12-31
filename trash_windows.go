@@ -50,10 +50,24 @@ func recycle(path string) error {
 
 // recycleWithContext lets internal callers cancel the guards and capacity measurement.
 func recycleWithContext(ctx context.Context, path string) error {
+	return recycleEntryWithContext(ctx, path, false)
+}
+
+// recycleCustomWithContext moves entries inside validated custom folders to the Recycle Bin.
+func recycleCustomWithContext(ctx context.Context, path string) error {
+	return recycleEntryWithContext(ctx, path, true)
+}
+
+// recycleEntryWithContext applies either the built-in home boundary or the custom-folder boundary before recycling.
+func recycleEntryWithContext(ctx context.Context, path string, allowCustom bool) error {
 	if ctx.Err() != nil {
 		return errNotRecycled
 	}
-	if !cleanable(path) || !platformRemovalSafe(path, ctx) {
+	if allowCustom {
+		if !safeCustomPath(path) || !platformCustomRemovalSafe(path, ctx) {
+			return errBlocked
+		}
+	} else if !cleanable(path) || !platformRemovalSafe(path, ctx) {
 		return errBlocked
 	}
 	root, err := windows.UTF16PtrFromString(filepath.VolumeName(resolvePath(path)) + `\`)
@@ -106,7 +120,9 @@ func recycleWithContext(ctx context.Context, path string) error {
 }
 
 // init replaces the framework's Windows trash operation with the guarded implementation.
-func init() { trashItem, trashWithContext = recycle, recycleWithContext }
+func init() {
+	trashItem, trashWithContext, trashCustomWithContext = recycle, recycleWithContext, recycleCustomWithContext
+}
 
 // shellBinInfo matches SHQUERYRBINFO: DWORD cbSize followed by two aligned __int64 values.
 type shellBinInfo struct {

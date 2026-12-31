@@ -212,7 +212,7 @@ func measureReclaimable(p string, contexts ...context.Context) (size, files int6
 
 // measureTree walks p for measureChecked and measureReclaimable.
 func measureTree(p string, reclaim bool, contexts ...context.Context) (size, files int64, newest time.Time, readErrors int) {
-	if runtime.GOOS == "windows" && !platformCleanPath(p) {
+	if runtime.GOOS == "windows" && !platformCustomPath(p) {
 		return 0, 0, time.Time{}, 1
 	}
 	var tally reclaimTally
@@ -286,6 +286,35 @@ func safeResolved(path string) bool {
 		return true
 	}
 	return allowedTemp(homeDir(), os.TempDir()) && within(path, strings.ToLower(resolvePath(os.TempDir())))
+}
+
+// safeCustomPath validates user-configured custom folders and custom AI model folders,
+// allowing safe non-home locations while delegating in-home paths to safeResolved.
+func safeCustomPath(p string) bool {
+	abs, err := filepath.Abs(p)
+	if err != nil || !platformCustomPath(p) || !platformCustomPath(abs) {
+		return false
+	}
+	resolved := resolvePath(abs)
+	if resolved == "" {
+		return false
+	}
+	return safeCustomResolved(strings.ToLower(resolved))
+}
+
+// safeCustomResolved is safeCustomPath for a path already resolved and lower-cased.
+func safeCustomResolved(path string) bool {
+	if path == "" {
+		return false
+	}
+	home := strings.ToLower(resolvePath(homeDir()))
+	if home != "" && within(path, home) {
+		return safeResolved(path)
+	}
+	if runtime.GOOS != "windows" && allowedTemp(homeDir(), os.TempDir()) && within(path, strings.ToLower(resolvePath(os.TempDir()))) {
+		return true
+	}
+	return platformExternalSafe(path, home)
 }
 
 // fileExists reports whether p exists.
@@ -405,6 +434,11 @@ var trashItem = mygo.Shell.TrashItem
 
 // trashWithContext lets Windows cleanup retain cancellation while macOS keeps its existing move.
 var trashWithContext = func(_ context.Context, path string) error { return trashItem(path) }
+
+// trashCustomWithContext moves entries of validated custom folders to the Trash/Recycle Bin.
+var trashCustomWithContext = func(ctx context.Context, path string) error {
+	return trashWithContext(ctx, path)
+}
 
 // cleanHooks report a clean pass's progress. Each may be nil; they are
 // called one at a time.
